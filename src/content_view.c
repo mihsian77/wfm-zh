@@ -1662,6 +1662,7 @@ static HWND createOneContentView() {
     return hwnd;
 }
 
+/** Creates the content panes and initializes their context-menu entries. */
 void createContentView() {
     cmiOpen.text = lc_str.open;
     cmiEdit.text = lc_str.edit;
@@ -1702,7 +1703,7 @@ void createContentView() {
     cmiRunAdaptiveW.text = lc_str.adaptive_windowed;
     cmiRunAdaptiveF.text = lc_str.adaptive_fullscreen;
     cmiRunCustom.text = lc_str.arg_custom;
-    cmiHashSHA1.text = lc_str.hash_sha1;
+    cmiHashSHA1.text = L"计算SHA1";   // 原lc_str.hash_sha1含%ls占位符会显示字面量，改为固定文本
     cmiHashSHA256.text = lc_str.hash_sha256;
     cmiLauncherRunWith.text = lc_str.launcher_run_with;
     cmiLauncherChoose.text = lc_str.launcher_choose;
@@ -2458,16 +2459,7 @@ struct LauncherArg {
     wchar_t locale[32];      // locale for app-localized launch, e.g. "ja_JP.UTF-8" (empty = inherit)
 };
 
-/**
- * Launches the selected application on a worker thread.
- *
- * Optionally releases memory before launch and supplies LANG and LC_ALL to the
- * child process. The heap-allocated LauncherArg passed through param is freed
- * before the thread returns.
- *
- * @param param Pointer to the LauncherArg that configures the launch.
- * @return Always 0.
- */
+/** Launches the selected application on a worker thread and releases its arguments. */
 static DWORD WINAPI launcherThread(LPVOID param) {
     struct LauncherArg* a = (struct LauncherArg*)param;
     if (a->boostMode >= 0) {
@@ -3332,6 +3324,7 @@ static void sortItems(struct Pane* p) {
     }
 }
 
+/** Rebuilds the visible list items and status information for a content pane. */
 static void refreshPane(struct Pane* p) {
     // 空指针保护：防止切换视图/磁盘时崩溃
     if (!p || !p->hwndList || !p->currPath) return;
@@ -3395,7 +3388,10 @@ static void refreshPane(struct Pane* p) {
         ListView_SetItemCountEx(p->hwndList, p->numItems, 0);
     } else {
         // 普通模式：清空后手动插入每个项目，确保图标视图文件名正常显示和换行
+        // 优化：插入期间关闭重绘，全部插完再重绘，避免大目录下每次InsertItem触发
+        // 图标加载+重绘导致主线程卡死（Wine下尤其明显）
         ListView_DeleteAllItems(p->hwndList);
+        SendMessage(p->hwndList, WM_SETREDRAW, FALSE, 0);
         for (int i = 0; i < p->numItems; i++) {
             LVITEMW lvItem = {0};
             lvItem.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
@@ -3406,6 +3402,8 @@ static void refreshPane(struct Pane* p) {
             lvItem.lParam = (LPARAM)p->items[i].node;
             ListView_InsertItem(p->hwndList, &lvItem);
         }
+        SendMessage(p->hwndList, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(p->hwndList, NULL, TRUE);
     }
 
     updateStatusbar(p);
