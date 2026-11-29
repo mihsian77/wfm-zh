@@ -100,8 +100,8 @@ static inline void loadStrings_zh() {
     lc_str.hash_sha1 = L"SHA1: %ls";
     lc_str.new_file_submenu = L"\u65b0\u5efa";
     lc_str.modifier = L"许可证 GPL-3.0-or-later";
-    lc_str.repo_link = L"https://github.com/mihsian77/bfm-zh";
-    lc_str.upstream = L"上游 The412Banner (GPL-3.0) / 原版 WFM BrunoSX (MIT)";
+    lc_str.repo_link = L"https://github.com/mihsian77/wfm-zh";
+    lc_str.upstream = L"基于 The412Banner (GPL-3.0) / 原版 WFM BrunoSX (MIT)";
     lc_str.nav_menu = L"\u5bfc\u822a";
     lc_str.nav_back = L"\u540e\u9000";
     lc_str.nav_forward = L"\u524d\u8fdb";

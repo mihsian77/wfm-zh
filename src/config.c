@@ -150,10 +150,15 @@ static void regMigrateFrom(const wchar_t* legacyRoot) {
 }
 
 void cfgMigrateLegacy(void) {
-    if (cfgGetInt(L"", L"LegacyMigrated", 0) != 0) return;
+    // 用改名后的新标记。旧根里的 LegacyMigrated 会被一并复制过来，
+    // 沿用原名会让第二次迁移（BFM-zh → WFM-zh）在入口直接返回。
+    if (cfgGetInt(L"", L"MigratedToWfmZh", 0) != 0) return;
 
+    // 先迁改名前的根，它的内容最新，优先占位；
+    // 再由更早的两个根补齐剩余的值。
+    regMigrateFrom(CONFIG_LEGACY_ROOT3);
     regMigrateFrom(CONFIG_LEGACY_ROOT);
     regMigrateFrom(CONFIG_LEGACY_ROOT2);
 
-    cfgSetInt(L"", L"LegacyMigrated", 1);
+    cfgSetInt(L"", L"MigratedToWfmZh", 1);
 }

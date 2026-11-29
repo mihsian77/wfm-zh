@@ -1,5 +1,5 @@
 #!/bin/bash
-# BFM 中文美化版 - 统一构建脚本
+# WFM 中文版 - 统一构建脚本
 # 被 build-x64.yml 和 release.yml 共同调用，消除重复代码
 set -euxo pipefail
 
@@ -55,7 +55,7 @@ cp -r /tmp/7z-extract "${OUTPUT_DIR}/7-Zip/"
 if [ -f 安装.bat ]; then cp 安装.bat "${OUTPUT_DIR}/"; fi
 if [ -f 卸载还原.bat ]; then cp 卸载还原.bat "${OUTPUT_DIR}/"; fi
 
-ZIP_NAME="${2:-bfm-zh-x64.zip}"
+ZIP_NAME="${2:-wfm-zh-x64.zip}"
 cd "${OUTPUT_DIR}" && zip -r "../${ZIP_NAME}" . && cd ..
 echo "=== zip 内容 ==="
 unzip -l "${ZIP_NAME}"
