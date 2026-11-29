@@ -42,7 +42,10 @@ void previewUpdate(void);   // forward: refresh preview pane for current selecti
 // --- Tab bar ---------------------------------------------------------------------------
 #define MAX_TABS 16
 struct TabState {
-    wchar_t path[MAX_PATH];
+    wchar_t path[MAX_PATH];    // 左栏
+    wchar_t path2[MAX_PATH];   // 右栏（未分屏时留空）
+    bool split;                // 这个标签页是不是分屏状态
+    int activeIdx;             // 分屏时哪一栏是当前操作的
 };
 static struct TabState tabStates[MAX_TABS];
 static int tabCount = 0;
@@ -50,17 +53,29 @@ static int activeTab = 0;
 
 static void tabsSaveCurrent(void) {
     if (activeTab < 0 || activeTab >= tabCount) return;
-    if (currPathFileNode) {
-        getFileNodePath(currPathFileNode, tabStates[activeTab].path);
-    }
+    struct TabState* t = &tabStates[activeTab];
+    t->split = cvSplitOn();
+    t->activeIdx = cvActiveIdx();
+    cvGetPanePaths(t->path, t->path2);
 }
 
 static void tabsRestore(int idx) {
     if (idx < 0 || idx >= tabCount) return;
     activeTab = idx;
-    if (tabStates[idx].path[0]) {
-        navigateToPath(tabStates[idx].path);
-    }
+    struct TabState* t = &tabStates[idx];
+
+    // 分屏开关按这个标签页自己的状态对齐
+    if (t->split != cvSplitOn()) cvToggleSplit();
+
+    // 恢复期间先关掉双栏同步，否则导航左栏会把右栏也拖过去
+    bool syncWas = cvGetSyncPanes();
+    if (syncWas) cvSetSyncPanes(false);
+
+    if (t->path[0]) { cvSetActivePane(0); navigateToPath(t->path); }
+    if (t->split && t->path2[0]) { cvSetActivePane(1); navigateToPath(t->path2); }
+    if (t->split) cvSetActivePane(t->activeIdx);
+
+    if (syncWas) cvSetSyncPanes(true);
 }
 
 // 仅打开一个标签页时隐藏标签栏（冗余杂乱）；
@@ -74,6 +89,9 @@ static void tabsUpdateVisibility(void) {
 
 static void tabsAdd(const wchar_t* path) {
     if (tabCount >= MAX_TABS) return;
+    tabStates[tabCount].path2[0] = L'\0';
+    tabStates[tabCount].split = cvSplitOn();
+    tabStates[tabCount].activeIdx = cvActiveIdx();
     if (path) wcscpy_s(tabStates[tabCount].path, MAX_PATH, path);
     else tabStates[tabCount].path[0] = L'\0';
     wchar_t label[64] = {0};
@@ -114,7 +132,10 @@ static void tabsClose(int idx) {
 
 static void tabsSyncCurrent(const wchar_t* path) {
     if (!hwndTabs || activeTab < 0 || activeTab >= tabCount) return;
-    if (path) wcscpy_s(tabStates[activeTab].path, MAX_PATH, path);
+    // 分屏时右栏导航写 path2，别把左栏的位置冲掉
+    struct TabState* t = &tabStates[activeTab];
+    wchar_t* slot = (cvSplitOn() && cvActiveIdx() == 1) ? t->path2 : t->path;
+    if (path) wcscpy_s(slot, MAX_PATH, path);
     wchar_t label[64] = {0};
     if (path && path[0]) {
         const wchar_t* name = wcsrchr(path, L'\\');
@@ -141,8 +162,11 @@ void tabNew(void) {
     if (!hwndTabs || tabCount >= MAX_TABS) return;
     tabsSaveCurrent();
     wchar_t cur[MAX_PATH] = {0};
-    if (currPathFileNode) getFileNodePath(currPathFileNode, cur);
+    wchar_t cur2[MAX_PATH] = {0};
+    cvGetPanePaths(cur, cur2);
     tabsAdd(cur[0] ? cur : NULL);
+    // 新标签页从当前视图派生，分屏时把右栏也带上
+    if (cvSplitOn() && cur2[0]) wcscpy_s(tabStates[activeTab].path2, MAX_PATH, cur2);
     if (cur[0]) navigateToPath(cur);
     resizeControls();
 }
@@ -1430,6 +1454,7 @@ void navigateToPath(wchar_t* path) {
         clearAddrButtons();
         clearContentView();
         setCurrPathFromString(path);
+        cvSyncActivePanePath();   // 新链已换上，活动面板指针跟上，旧链不会留成悬空
         navigateRefresh();
         tabsSyncCurrent(path);
 

@@ -28,6 +28,8 @@ void cvFitColumns(HWND list, int totalWidth);
 int cvActiveIdx();
 void cvSetActivePane(int idx);
 bool cvSplitOn();
+void cvSyncActivePanePath();          // 导航换了新路径链后，让活动面板指针跟上
+void cvGetPanePaths(wchar_t* path0, wchar_t* path1);  // 读两栏各自路径（不切活动栏）
 void cvToggleMemoryDisplay(void);
 bool cvMemoryVisible(void);
 bool showConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* msg);

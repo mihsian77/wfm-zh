@@ -670,7 +670,8 @@ void deleteFiles(struct FileNode** nodes, int count) {
         
         hwndDlg = CreateDialogParam(globalHInstance, MAKEINTRESOURCE(IDD_FILE_ACTION), hwndMain, &FileActionDialogProc, 0);     
         SetTimer(hwndDlg, ID_EVENT_PRELOADER, PRELOADER_PERIOD, NULL);
-        CreateThread(NULL, 0, fileActionTask, actionData, 0, NULL);
+        HANDLE hAct = CreateThread(NULL, 0, fileActionTask, actionData, 0, NULL);
+        if (hAct) CloseHandle(hAct);
         ShowWindow(hwndDlg, SW_SHOW);
     }
 }
@@ -706,7 +707,8 @@ void pasteFiles(wchar_t* dstDir) {
     
     hwndDlg = CreateDialogParam(globalHInstance, MAKEINTRESOURCE(IDD_FILE_ACTION), hwndMain, &FileActionDialogProc, 0);     
     SetTimer(hwndDlg, ID_EVENT_PRELOADER, PRELOADER_PERIOD, NULL);
-    CreateThread(NULL, 0, fileActionTask, actionData, 0, NULL);
+    HANDLE hAct = CreateThread(NULL, 0, fileActionTask, actionData, 0, NULL);
+    if (hAct) CloseHandle(hAct);
     ShowWindow(hwndDlg, SW_SHOW);   
 }
 
@@ -784,6 +786,7 @@ void extractFilesFromISOImage(wchar_t* isoPath, wchar_t* dstPath) {
     
     hwndDlg = CreateDialogParam(globalHInstance, MAKEINTRESOURCE(IDD_FILE_ACTION), hwndMain, &FileActionDialogProc, 0);     
     SetTimer(hwndDlg, ID_EVENT_PRELOADER, PRELOADER_PERIOD, NULL);
-    CreateThread(NULL, 0, fileActionTask, actionData, 0, NULL);
+    HANDLE hAct = CreateThread(NULL, 0, fileActionTask, actionData, 0, NULL);
+    if (hAct) CloseHandle(hAct);
     ShowWindow(hwndDlg, SW_SHOW);
 }
