@@ -222,15 +222,23 @@ void setCurrPathFromString(wchar_t* path) {
 
     struct FileNode* currNode = allocFileNode(lc_str.computer, TYPE_COMPUTER);
     
-    wchar_t* token = wcstok(tmp, L"\\");
+    // 自己按分隔符切，不用 wcstok。这个函数在 MSVC 与 POSIX 的签名不一样，
+    // 本地 mingw 过、CI 上就报参数太少，跨环境很容易踩。
     int i = 0;
-    while (token != NULL) {
-        wchar_t* name = wcsdup(token);
+    wchar_t* cur = tmp;
+    while (*cur) {
+        while (*cur == L'\\') cur++;
+        if (!*cur) break;
+        wchar_t* segStart = cur;
+        while (*cur && *cur != L'\\') cur++;
+        bool more = (*cur == L'\\');
+        if (more) { *cur = L'\0'; cur++; }
+
+        wchar_t* name = wcsdup(segStart);
         enum FileType type = i++ == 0 ? TYPE_DRIVE : TYPE_DIR;
         struct FileNode* newNode = allocFileNode(name, type);
         newNode->parent = currNode;
         currNode = newNode;
-        token = wcstok(NULL, L"\\");
     }
     
     freeCurrPathFileNode();
