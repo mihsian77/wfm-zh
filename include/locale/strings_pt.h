@@ -102,8 +102,8 @@ static inline void loadStrings_pt() {
     lc_str.hash_sha1 = L"SHA1: %ls";
     lc_str.new_file_submenu = L"Novo";
     lc_str.modifier = L"Licença GPL-3.0-or-later";
-    lc_str.repo_link = L"https://github.com/mihsian77/bfm-zh";
-    lc_str.upstream = L"Upstream: The412Banner (GPL-3.0) / WFM original por BrunoSX (MIT)";
+    lc_str.repo_link = L"https://github.com/mihsian77/wfm-zh";
+    lc_str.upstream = L"Baseado em The412Banner (GPL-3.0) / WFM original por BrunoSX (MIT)";
     lc_str.nav_menu = L"Ir";
     lc_str.nav_back = L"Voltar";
     lc_str.nav_forward = L"Avancar";

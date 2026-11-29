@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title BFM 中文美化版 - 安装程序
+title WFM 中文版 - 安装程序
 setlocal enabledelayedexpansion
 
 echo ============================================
-echo   BFM 中文美化增强版 v1.3.0 安装程序
+echo   WFM 中文版 v1.3.0 安装程序
 echo ============================================
 echo.
 

@@ -1,13 +1,13 @@
-# BFM 中文美化增强版
+# WFM 中文版
 
-Banner File Manager 的中文增强分支，针对 Winlator / Wine 桌面环境优化。
+Winlator / Wine 桌面环境下的文件管理器，在 Banner File Manager 的基础上做中文适配与功能增强。
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Version](https://img.shields.io/badge/version-1.3.0-green.svg)](https://github.com/mihsian77/bfm-zh/releases)
-[![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)](https://github.com/mihsian77/bfm-zh/actions)
+[![Version](https://img.shields.io/badge/version-1.3.0-green.svg)](https://github.com/mihsian77/wfm-zh/releases)
+[![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)](https://github.com/mihsian77/wfm-zh/actions)
 [![Platform](https://img.shields.io/badge/platform-Winlator%20%7C%20Wine-orange.svg)]()
 
-上游：[The412Banner/banner-file-manager](https://github.com/The412Banner/banner-file-manager) v1.2.1（GPL-3.0-or-later）
+基于：[The412Banner/banner-file-manager](https://github.com/The412Banner/banner-file-manager) v1.2.1（GPL-3.0-or-later）
 原始 WFM：BrunoSX（MIT，见 LICENSE.WFM）
 
 ---
@@ -78,7 +78,7 @@ Banner File Manager 的中文增强分支，针对 Winlator / Wine 桌面环境�
 
 ### 自动安装（推荐）
 
-1. 从 [Releases](https://github.com/mihsian77/bfm-zh/releases) 下载 `bfm-zh-x64.zip`
+1. 从 [Releases](https://github.com/mihsian77/wfm-zh/releases) 下载 `wfm-zh-x64.zip`
 2. 解压后双击 `安装.bat`
 3. 脚本自动完成：关闭 WFM → 备份原版 → 部署 7-Zip → 复制文件 → 启动 WFM
 

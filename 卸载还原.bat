@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title BFM 中文美化版 - 卸载还原
+title WFM 中文版 - 卸载还原
 setlocal enabledelayedexpansion
 
 echo ============================================
-echo   BFM 中文美化版 - 卸载还原
+echo   WFM 中文版 - 卸载还原
 echo ============================================
 echo.
 
@@ -70,6 +70,7 @@ if exist "%TARGET_DIR%\libcdio.dll.bak_zh" (
 )
 
 echo [3/4] 正在清理本分支写入的配置...
+reg delete "HKCU\Software\WFM-zh" /f >nul 2>&1
 reg delete "HKCU\Software\BFM-zh" /f >nul 2>&1
 echo       配置已清理（原版 WFM 的设置不受影响）
 echo.

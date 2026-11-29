@@ -1,4 +1,4 @@
-name: Build Banner File Manager (x64)
+name: Build WFM (x64)
 
 # 通用 x64 构建产物，可在 Bannerlator 容器中运行（x86-64 原生或 arm64ec wowbox64）
 
@@ -17,13 +17,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build and package (统一构建脚本)
-        run: bash scripts/build.sh pkg bfm-zh-x64.zip
+        run: bash scripts/build.sh pkg wfm-zh-x64.zip
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bfm-zh-x64
-          path: bfm-zh-x64.zip
+          name: wfm-zh-x64
+          path: wfm-zh-x64.zip
 
       - name: Update nightly pre-release
         if: github.ref == 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')
@@ -37,5 +37,5 @@ jobs:
             This is a pre-release for testing only.
 
             完整安装包（含 wfm.exe、libcdio.dll、7-Zip 便携版、安装.bat、卸载还原.bat）
-          files: bfm-zh-x64.zip
+          files: wfm-zh-x64.zip
           fail_on_unmatched_files: true

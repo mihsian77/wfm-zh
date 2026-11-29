@@ -137,7 +137,7 @@
 #define WIDEN_(x) L##x
 #define WIDEN(x) WIDEN_(x)
 
-#define APP_NAME L"BFM 中文美化增强版"
+#define APP_NAME L"WFM 中文版"
 #define APP_VERSION WIDEN(APP_VERSION_STR)
 #define APP_DEV_NAME L"hao728"
 

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **BFM-Zh (Banner File Manager 中文美化增强版)** are documented in this file.
+All notable changes to **WFM 中文版** are documented in this file.
 
 Base project: [The412Banner/banner-file-manager](https://github.com/The412Banner/banner-file-manager) v1.2.1
 License: GPL-3.0-or-later

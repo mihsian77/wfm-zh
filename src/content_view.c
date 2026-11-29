@@ -3630,7 +3630,7 @@ static void showAssociationManager(void) {
     CreateWindowW(L"BUTTON", L"添加新关联", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         380, 108, 110, 28, g_faManager->hwnd, (HMENU)1004, GetModuleHandleW(NULL), NULL);
     // 说明文字
-    CreateWindowW(L"STATIC", L"说明：\n1. 点击「添加新关联」输入扩展名\n2. 点击「浏览」选择程序\n3. 点击「保存关联」生效\n4. 关联仅在 BFM 内部生效，不修改系统全局设置",
+    CreateWindowW(L"STATIC", L"说明：\n1. 点击「添加新关联」输入扩展名\n2. 点击「浏览」选择程序\n3. 点击「保存关联」生效\n4. 关联仅在 WFM 内部生效，不修改系统全局设置",
         WS_CHILD | WS_VISIBLE, 270, 150, 220, 120, g_faManager->hwnd, NULL, GetModuleHandleW(NULL), NULL);
     // 关闭按钮
     g_faManager->hwndClose = CreateWindowW(L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
@@ -3676,7 +3676,7 @@ void onMenuItemOpenWithClick() {
                 wchar_t* exeName = wcsrchr(exePath, L'\\');
                 exeName = exeName ? exeName + 1 : exePath;
                 wchar_t msg[512];
-                swprintf_s(msg, 512, L"是否始终用 %ls 打开 %ls 类型的文件？\n\n（关联仅在 BFM 内部生效，不修改系统全局设置）", exeName, fileExt);
+                swprintf_s(msg, 512, L"是否始终用 %ls 打开 %ls 类型的文件？\n\n（关联仅在 WFM 内部生效，不修改系统全局设置）", exeName, fileExt);
                 if (showConfirmDialog(hwndMain, L"设置默认打开方式", msg)) {
                     if (faSetAssociation(fileExt, exePath)) {
                         MessageBoxW(hwndMain, L"文件关联已保存", L"成功", MB_OK | MB_ICONINFORMATION);
