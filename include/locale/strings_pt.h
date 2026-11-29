@@ -187,6 +187,9 @@ static inline void loadStrings_pt() {
     lc_str.manage_assoc = L"Gerenciar associacoes...";
     lc_str.calc_sha1 = L"Calcular SHA1";
     lc_str.font_size = L"Tamanho da fonte";
+    lc_str.trash_restore = L"Restaurar";
+    lc_str.trash_empty = L"Esvaziar Lixeira";
+    lc_str.msg_delete_crossvol = L"Alguns arquivos não estão na unidade do sistema. Serão excluídos permanentemente.";
 }
 
 #endif

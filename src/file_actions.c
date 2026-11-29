@@ -47,6 +47,8 @@ struct ActionData {
     wchar_t currentFile[MAX_PATH];   // 当前正在操作的文件名
     wchar_t** failedFiles;           // 失败的文件列表
     int numFailed;                   // 失败数量
+    wchar_t** dstPaths;              // 成功落地的目标路径，粘贴完用来选中
+    int numDst;
     int successCount;                // 成功数量
     enum OverwriteMode overwriteMode; // 覆盖模式
 };
@@ -110,6 +112,12 @@ static void freeActionData() {
                 MEMFREE(actionData->failedFiles[i]);
             }
             MEMFREE(actionData->failedFiles);
+        }
+        if (actionData->dstPaths) {
+            for (int i = 0; i < actionData->numDst; i++) {
+                MEMFREE(actionData->dstPaths[i]);
+            }
+            MEMFREE(actionData->dstPaths);
         }
         
         MEMFREE(actionData->dstPath);
@@ -207,6 +215,11 @@ INT_PTR CALLBACK FileActionDialogProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPA
             break;
         }
         case MSG_CLOSE: {
+            // 先把要选中的落点交给视图层，再释放 actionData（那块内存马上就没了）
+            if (actionData && (actionData->action == ACTION_COPY || actionData->action == ACTION_MOVE)
+                && actionData->numDst > 0) {
+                cvSetPendingSelection(actionData->dstPaths, actionData->numDst);
+            }
             freeActionData();
             DestroyWindow(hwndDlg);
             hwndDlg = NULL;
@@ -456,6 +469,264 @@ static bool bfmDeletePath(const wchar_t* path) {
     return DeleteFileW(path);
 }
 
+// ---- 回收站 -----------------------------------------------------------------
+// 删除不再直接抹掉：同系统盘的文件先搬到 <windows>\.trash\<日期>\，再往
+// index.tsv 记一行原路径，还原时照索引搬回。跨盘不搬（MoveFileW 跨卷会退化成
+// 复制加删除，慢还容易中途失败），那部分仍按原来的直接删除，确认框里会提示。
+
+#define TRASH_DIR_NAME L".trash"
+#define TRASH_INDEX_NAME L"index.tsv"
+
+static bool bfmTrashRoot(wchar_t* out) {
+    // 放用户目录下更合适；Wine 里 USERPROFILE 一般指向 C:\users\<name>，取不到再退回 windows 目录
+    wchar_t base[MAX_PATH] = {0};
+    if (!GetEnvironmentVariableW(L"USERPROFILE", base, MAX_PATH) || !base[0]) {
+        if (!GetWindowsDirectoryW(base, MAX_PATH)) return false;
+    }
+    if (wcslen(base) + 1 + wcslen(TRASH_DIR_NAME) >= MAX_PATH) return false;
+    swprintf_s(out, MAX_PATH, L"%ls\\%ls", base, TRASH_DIR_NAME);
+    return true;
+}
+
+static wchar_t bfmUpperDrive(wchar_t c) {
+    return (c >= L'a' && c <= L'z') ? (wchar_t)(c - 32) : c;
+}
+
+static bool bfmSameDrive(const wchar_t* a, const wchar_t* b) {
+    if (!a || !b) return false;
+    if (a[0] == L'\0' || a[1] != L':' || b[0] == L'\0' || b[1] != L':') return false;
+    return bfmUpperDrive(a[0]) == bfmUpperDrive(b[0]);
+}
+
+bool bfmIsOnTrashVolume(const wchar_t* path) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return false;
+    return bfmSameDrive(path, root);
+}
+
+bool bfmIsTrashPath(const wchar_t* path) {
+    if (!path) return false;
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return false;
+    int n = (int)wcslen(root);
+    if (n <= 0 || _wcsnicmp(path, root, n) != 0) return false;
+    return path[n] == L'\0' || path[n] == L'\\';
+}
+
+static void bfmTrashAppendIndex(const wchar_t* origPath, const wchar_t* trashedPath) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return;
+    wchar_t idx[MAX_PATH] = {0};
+    if (wcslen(root) + 1 + wcslen(TRASH_INDEX_NAME) >= MAX_PATH) return;
+    swprintf_s(idx, MAX_PATH, L"%ls\\%ls", root, TRASH_INDEX_NAME);
+
+    bool fresh = (GetFileAttributesW(idx) == INVALID_FILE_ATTRIBUTES);
+    HANDLE h = CreateFileW(idx, FILE_APPEND_DATA, FILE_SHARE_READ, NULL,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    DWORD written = 0;
+    if (fresh) {
+        char bom[2] = { (char)0xFF, (char)0xFE };
+        WriteFile(h, bom, 2, &written, NULL);
+    }
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    wchar_t line[MAX_PATH * 2 + 40] = {0};
+    swprintf_s(line, MAX_PATH * 2 + 40,
+               L"%04d-%02d-%02d %02d:%02d:%02d\t%ls\t%ls\r\n",
+               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+               origPath, trashedPath);
+    WriteFile(h, line, (DWORD)(wcslen(line) * sizeof(wchar_t)), &written, NULL);
+    CloseHandle(h);
+}
+
+static bool bfmMoveToTrash(const wchar_t* path) {
+    if (!path || !path[0]) return false;
+    // 别把回收站自己搬进回收站，会套娃
+    if (bfmIsTrashPath(path)) return false;
+
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return false;
+    if (!bfmSameDrive(path, root)) return false;
+
+    CreateDirectoryW(root, NULL);
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    if (wcslen(root) + 12 >= MAX_PATH) return false;
+    wchar_t sub[MAX_PATH] = {0};
+    swprintf_s(sub, MAX_PATH, L"%ls\\%04d%02d%02d", root, st.wYear, st.wMonth, st.wDay);
+    CreateDirectoryW(sub, NULL);
+
+    const wchar_t* name = wcsrchr(path, L'\\');
+    name = name ? name + 1 : path;
+    if (!name[0]) return false;
+
+    wchar_t dst[MAX_PATH] = {0};
+    int n = 0;
+    do {
+        if (n == 0) {
+            if (wcslen(sub) + 1 + wcslen(name) >= MAX_PATH) return false;
+            swprintf_s(dst, MAX_PATH, L"%ls\\%ls", sub, name);
+        } else {
+            if (wcslen(sub) + 1 + wcslen(name) + 8 >= MAX_PATH) return false;
+            swprintf_s(dst, MAX_PATH, L"%ls\\%ls (%d)", sub, name, n);
+        }
+        n++;
+    } while (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES && n < 1000);
+
+    if (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) return false;
+    if (!MoveFileW(path, dst)) return false;
+    bfmTrashAppendIndex(path, dst);
+    return true;
+}
+
+// 读整份索引。返回的缓冲调用方自己 free，前面可能带 BOM。
+static wchar_t* bfmReadTrashIndex(void) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return NULL;
+    wchar_t idx[MAX_PATH] = {0};
+    if (wcslen(root) + 1 + wcslen(TRASH_INDEX_NAME) >= MAX_PATH) return NULL;
+    swprintf_s(idx, MAX_PATH, L"%ls\\%ls", root, TRASH_INDEX_NAME);
+
+    HANDLE h = CreateFileW(idx, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    DWORD sz = GetFileSize(h, NULL);
+    if (sz == INVALID_FILE_SIZE || sz < 4) { CloseHandle(h); return NULL; }
+
+    wchar_t* buf = (wchar_t*)calloc((size_t)sz + 8, 1);
+    if (!buf) { CloseHandle(h); return NULL; }
+    DWORD rd = 0;
+    ReadFile(h, buf, sz, &rd, NULL);
+    CloseHandle(h);
+    return buf;
+}
+
+// 索引是 "时间\t原路径\t回收站内路径" 的行文本，横竖都得自己切，不用 wcstok。
+static bool bfmTrashLookupOriginal(const wchar_t* trashedPath, wchar_t* origOut) {
+    wchar_t* buf = bfmReadTrashIndex();
+    if (!buf) return false;
+    wchar_t* p = buf;
+    if (p[0] == (wchar_t)0xFEFF) p++;
+
+    bool found = false;
+    wchar_t* cur = p;
+    while (cur && *cur) {
+        wchar_t* eol = cur;
+        while (*eol && *eol != L'\r' && *eol != L'\n') eol++;
+        bool more = (*eol != L'\0');
+        wchar_t save = *eol;
+        *eol = L'\0';
+
+        wchar_t* t1 = wcschr(cur, L'\t');
+        if (t1) {
+            *t1 = L'\0';
+            wchar_t* t2 = wcschr(t1 + 1, L'\t');
+            if (t2) {
+                wchar_t* orig = t1 + 1;
+                *t2 = L'\0';
+                if (_wcsicmp(t2 + 1, trashedPath) == 0 && wcslen(orig) < MAX_PATH) {
+                    wcscpy_s(origOut, MAX_PATH, orig);
+                    found = true;
+                }
+            }
+        }
+        if (found) break;
+
+        *eol = save;
+        if (!more) break;
+        cur = eol + 1;
+        while (*cur == L'\r' || *cur == L'\n') cur++;
+    }
+    free(buf);
+    return found;
+}
+
+bool bfmRestoreFromTrash(const wchar_t* trashedPath) {
+    wchar_t orig[MAX_PATH] = {0};
+    if (!bfmTrashLookupOriginal(trashedPath, orig)) return false;
+    if (!orig[0]) return false;
+    if (GetFileAttributesW(orig) != INVALID_FILE_ATTRIBUTES) return false;  // 原位已经被占了
+    return MoveFileW(trashedPath, orig) != FALSE;
+}
+
+bool bfmEmptyTrash(void) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return false;
+    if (GetFileAttributesW(root) == INVALID_FILE_ATTRIBUTES) return true;
+
+    wchar_t pat[MAX_PATH] = {0};
+    if (wcslen(root) + 3 >= MAX_PATH) return false;
+    swprintf_s(pat, MAX_PATH, L"%ls\\*", root);
+
+    WIN32_FIND_DATAW fd = {0};
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+            if (wcslen(root) + 1 + wcslen(fd.cFileName) >= MAX_PATH) continue;
+            wchar_t p[MAX_PATH] = {0};
+            swprintf_s(p, MAX_PATH, L"%ls\\%ls", root, fd.cFileName);
+            bfmDeletePath(p);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return true;
+}
+
+// 把选中的路径写成 CF_HDROP 放进系统剪贴板。程序内的 clipboard[] 照旧保留，
+// 这两份不冲突：内部粘贴走数组，拖到别的程序才读到系统剪贴板。
+static void setClipboardFileList(struct FileNode** nodes, int count, bool isMove) {
+    if (!nodes || count <= 0) return;
+
+    int total = 1;
+    wchar_t tmp[MAX_PATH] = {0};
+    for (int i = 0; i < count; i++) {
+        getFileNodePath(nodes[i], tmp);
+        total += (int)wcslen(tmp) + 1;
+    }
+
+    size_t hdr = sizeof(DROPFILES);
+    HGLOBAL hMem = GlobalAlloc(GHND | GMEM_DDESHARE, hdr + (size_t)total * sizeof(wchar_t));
+    if (!hMem) return;
+    DROPFILES* df = (DROPFILES*)GlobalLock(hMem);
+    if (!df) { GlobalFree(hMem); return; }
+    df->pFiles = (DWORD)hdr;
+    df->fWide = TRUE;
+
+    wchar_t* p = (wchar_t*)((BYTE*)df + hdr);
+    for (int i = 0; i < count; i++) {
+        getFileNodePath(nodes[i], tmp);
+        size_t n = wcslen(tmp);
+        memcpy(p, tmp, n * sizeof(wchar_t));
+        p += n;
+        *p++ = L'\0';
+    }
+    *p = L'\0';
+    GlobalUnlock(hMem);
+
+    if (!OpenClipboard(hwndMain)) { GlobalFree(hMem); return; }
+    EmptyClipboard();
+    if (!SetClipboardData(CF_HDROP, hMem)) {
+        GlobalFree(hMem);
+        CloseClipboard();
+        return;
+    }
+    // 上层靠这个区分粘贴是复制还是剪切，缺了会一律当复制
+    HGLOBAL hEff = GlobalAlloc(GHND, sizeof(DWORD));
+    if (hEff) {
+        DWORD* pe = (DWORD*)GlobalLock(hEff);
+        if (pe) {
+            *pe = isMove ? DROPEFFECT_MOVE : DROPEFFECT_COPY;
+            GlobalUnlock(hEff);
+        }
+        if (!SetClipboardData(RegisterClipboardFormatW(L"Preferred DropEffect"), hEff)) {
+            GlobalFree(hEff);
+        }
+    }
+    CloseClipboard();
+}
+
 static bool bfmCopyDirectory(const wchar_t* src, const wchar_t* dst) {
     if (!CreateDirectoryW(dst, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
 
@@ -522,6 +793,17 @@ static void bfmJoinDest(const wchar_t* dstDir, const wchar_t* src, wchar_t* out)
     swprintf_s(out, MAX_PATH, L"%ls\\%ls", dstDir, base);
 }
 
+static void addDstPath(struct ActionData* ad, const wchar_t* dst) {
+    wchar_t** np = (wchar_t**)realloc(ad->dstPaths, (ad->numDst + 1) * sizeof(wchar_t*));
+    if (!np) return;
+    ad->dstPaths = np;
+    int n = (int)wcslen(dst);
+    ad->dstPaths[ad->numDst] = (wchar_t*)calloc((size_t)n + 1, sizeof(wchar_t));
+    if (!ad->dstPaths[ad->numDst]) return;
+    wcscpy_s(ad->dstPaths[ad->numDst], n + 1, dst);
+    ad->numDst++;
+}
+
 static DWORD WINAPI fileActionTask(void* param) {
     struct ActionData* actionData = (struct ActionData*)param;
 
@@ -530,6 +812,8 @@ static DWORD WINAPI fileActionTask(void* param) {
     actionData->successCount = 0;
     actionData->numFailed = 0;
     actionData->failedFiles = NULL;
+    actionData->dstPaths = NULL;
+    actionData->numDst = 0;
     actionData->overwriteMode = OVERWRITE_ASK;
 
     if (actionData->action == ACTION_ISO_EXTRACT) {
@@ -572,7 +856,9 @@ static DWORD WINAPI fileActionTask(void* param) {
             PostMessage(hwndDlg, MSG_PROGRESS, (WPARAM)-1, (LPARAM)actionData->currentFile);
 
             if (actionData->action == ACTION_DELETE) {
-                if (bfmDeletePath(src)) {
+                // 系统盘上的先进回收站；跨盘的确认框里已经说过了，仍按直接删除走
+                bool ok = bfmIsOnTrashVolume(src) ? bfmMoveToTrash(src) : bfmDeletePath(src);
+                if (ok) {
                     actionData->successCount++;
                 } else {
                     // 记录失败文件
@@ -607,6 +893,7 @@ static DWORD WINAPI fileActionTask(void* param) {
                                                               : bfmMovePath(src, dst);
                 if (ok) {
                     actionData->successCount++;
+                    addDstPath(actionData, dst);
                 } else {
                     // 记录失败文件，不中断
                     actionData->failedFiles = realloc(actionData->failedFiles, (actionData->numFailed + 1) * sizeof(wchar_t*));
@@ -655,11 +942,23 @@ static wchar_t** createPathsFromFileNodes(struct FileNode** nodes, int count) {
 }
 
 void deleteFiles(struct FileNode** nodes, int count) {
-    wchar_t msg[128] = {0};
+    wchar_t msg[512] = {0};
     if (count == 1) {
-        swprintf_s(msg, 128, lc_str.msg_confirm_delete_item, nodes[0]->name);
+        swprintf_s(msg, 512, lc_str.msg_confirm_delete_item, nodes[0]->name);
     }
-    else swprintf_s(msg, 128, lc_str.msg_confirm_delete_multiple_items, count);
+    else swprintf_s(msg, 512, lc_str.msg_confirm_delete_multiple_items, count);
+
+    // 有跨盘的就提前说清楚：那部分进去的是永久删除，不经过回收站
+    wchar_t tmp[MAX_PATH] = {0};
+    bool crossVol = false;
+    for (int i = 0; i < count; i++) {
+        getFileNodePath(nodes[i], tmp);
+        if (!bfmIsOnTrashVolume(tmp)) { crossVol = true; break; }
+    }
+    if (crossVol && lc_str.msg_delete_crossvol) {
+        wcsncat_s(msg, 512, L"\n", _TRUNCATE);
+        wcsncat_s(msg, 512, lc_str.msg_delete_crossvol, _TRUNCATE);
+    }
 
     if (showConfirmDialog(hwndMain, lc_str.confirm_delete, msg)) {
         actionData = calloc(1, sizeof(struct ActionData));
@@ -681,6 +980,7 @@ void copyFiles(struct FileNode** nodes, int count) {
     clipboard = createPathsFromFileNodes(nodes, count);
     clipboardSize = count;
     clipboardIsCut = false;
+    setClipboardFileList(nodes, count, false);
 }
 
 void cutFiles(struct FileNode** nodes, int count) {
@@ -688,10 +988,47 @@ void cutFiles(struct FileNode** nodes, int count) {
     clipboard = createPathsFromFileNodes(nodes, count);
     clipboardSize = count;
     clipboardIsCut = true;
+    setClipboardFileList(nodes, count, true);
+}
+
+// 程序内剪贴板为空时，看看系统剪贴板里有没有文件（比如刚从资源管理器复制过来）。
+// 有就接过来当复制处理，不然用户会觉得"外面复制的这里粘不动"。
+static bool loadClipboardFromSystem(void) {
+    if (!IsClipboardFormatAvailable(CF_HDROP)) return false;
+    if (!OpenClipboard(hwndMain)) return false;
+    HANDLE h = GetClipboardData(CF_HDROP);
+    if (!h) { CloseClipboard(); return false; }
+
+    HDROP hd = (HDROP)h;
+    UINT n = DragQueryFileW(hd, 0xFFFFFFFF, NULL, 0);
+    if (n == 0 || n > 64) { CloseClipboard(); return false; }
+
+    wchar_t** paths = (wchar_t**)calloc(n, sizeof(wchar_t*));
+    if (!paths) { CloseClipboard(); return false; }
+    int got = 0;
+    for (UINT i = 0; i < n; i++) {
+        wchar_t buf[MAX_PATH] = {0};
+        if (DragQueryFileW(hd, i, buf, MAX_PATH) == 0) continue;
+        int len = (int)wcslen(buf);
+        if (len <= 0) continue;
+        paths[got] = (wchar_t*)calloc((size_t)len + 2, sizeof(wchar_t));
+        if (!paths[got]) continue;
+        wcscpy_s(paths[got], len + 1, buf);
+        got++;
+    }
+    CloseClipboard();
+
+    if (got == 0) { free(paths); return false; }
+
+    clearClipboard();
+    clipboard = paths;
+    clipboardSize = got;
+    clipboardIsCut = false;
+    return true;
 }
 
 void pasteFiles(wchar_t* dstDir) {
-    if (clipboardSize == 0) return; 
+    if (clipboardSize == 0 && !loadClipboardFromSystem()) return;
     
     actionData = calloc(1, sizeof(struct ActionData));
     
