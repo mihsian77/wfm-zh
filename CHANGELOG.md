@@ -23,9 +23,14 @@ License: GPL-3.0-or-later
 - `QueryFullProcessImageNameW` 补上原型声明，不再走隐式声明
 
 ### Added
+- 回收站：删除先把文件搬进 `<USERPROFILE>\.trash\<日期>\`，索引里记原路径，
+  在回收站里右键有「还原」和「清空回收站」。跨盘文件不搬，确认框会提前写明
+- 文件复制、剪切会往系统剪贴板写一份 `CF_HDROP`，带 `Preferred DropEffect` 区分两种语义，
+  资源管理器、7-Zip 这类程序可以直接粘；程序内剪贴板为空时反过来读系统剪贴板
+- 粘贴完成后按落地路径选中新文件
 - 标签页记录双栏：左栏、右栏、是否分屏、当前在哪一栏，切回来各回原位；
   恢复时临时关掉双栏同步，免得左栏导航把右栏一起带走
-- 面板接口 `cvGetPanePaths` 与 `cvSyncActivePanePath`
+- 面板接口 `cvGetPanePaths` 与 `cvSyncActivePanePath`、`cvSetPendingSelection`
 
 ### Changed
 - 应用更名「WFM 中文版」，仓库与下载资产同步成 wfm-zh，配置根迁到 `Software\WFM-zh`，
@@ -35,8 +40,8 @@ License: GPL-3.0-or-later
 - 没接线的表头自绘、自绘进程管理器、最清晰图标提取几段死代码，两个没用的变量
 
 ### Known limitations
-- 删除还不进回收站
-- 程序内剪贴板与系统剪贴板不互通，复制文件后粘不到别的程序
+- 这个回收站是自己建的，系统「回收站」里看不到，别的程序也不认
+- 还原靠 `.trash\index.tsv` 里的记录，索引丢了就只能去目录里手动搬
 - 只出 x86_64，不做多架构；Wayland 渲染层没有验证环境
 
 ## [1.3.0] - 2026-11-14
