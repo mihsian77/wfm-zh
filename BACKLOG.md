@@ -32,19 +32,41 @@ Winlator 桌面下的中文文件管理器。基于 The412Banner/banner-file-man
 - [ ] 文件列表复制写 `CF_HDROP`，与系统剪贴板互通
 - [ ] 粘贴完成后选中新落地的文件
 
+### 版本
+
+- [ ] 1.4.0 打 tag、发 Release（等确认，默认发；资产用 CI 出的 `wfm-zh-x64.zip`）
+
 ### 更远
 
 - [ ] 自定义命令改成后台启动，不占界面（现在已不等，但命令窗口仍会弹）
 - [ ] 图标缓存与缩略图的失败分支再核一遍
 
-## 疑点（未验证，别当结论用）
+## 生态与上游（2026-11-29 用 API 实测，别凭印象）
+
+- `brunodev85/wfm`：12 提交、10 个 `.c`。最近一次 2026-11-24 合并社区 PR（pastefix，+4/-1）。
+  今年还在接 PR，只是自己不写代码，别说成"死了"
+- `The412Banner/banner-file-manager`：33 提交，最后提交 2026-08-29，三个月左右没动
+- `The412Banner/Bannerlator`：同作者但**不是**文件管理器，是 Winlator 容器本体，日更、星数高。
+  把它当活跃当成 BFM 活跃会判断错
+- `Waim908/wfm`：18 星，2026-11-02 最后提交。把 libcdio 做成静态库并在运行时加载，
+  是免 dll 依赖的做法，值得看一眼
+- `brunodev85/wfm` 的直接 fork 只有 11 个，真正还在动的就 Waim908 与 `GameNative/wfm`；
+  后者相对上游只领先 jjr90 那两个 PR，没有自己的改动
+- `The412Banner/banner-file-manager` 的 fork 只有本项目一个
+- `CF_HDROP` 与回收站：上游和 Waim908 都没有。这两件事是补空白，不是追赶
+
+## 疑点与未核实（别当结论用）
 
 - Wayland：Bannerlator 那套是实验性、默认关、要 Adreno + arm64ec Proton 11。当前没有 Wayland 容器，
-  剪贴板、OLE 拖放、DPI、文件对话框四项都没实测。本版本不承诺。
+  剪贴板、OLE 拖放、DPI、文件对话框四项都没实测。本版本不承诺
 - 多架构：x86_64 PE 已能覆盖各容器形态（arm64ec 进程经 FEX 可加载 x64 二进制）。
-  真要出 ARM64 版，卡在 `libcdio.dll` 没有 Windows ARM64 预编译，得自己交叉编译。
-- Linux 原生版：DroidDeck 那套是 APK 里跑 Linux runtime + Valve ARM64 Steam + ARM64 Proton，
-  桌面用的是 KDE Plasma，Dolphin 已经在那儿。Win32 代码复用率为零，不做。
+  真要出 ARM64，卡在 `libcdio.dll` 没有 Windows ARM64 预编译，得自己交叉编译。这条只查了上游产物，没试编
+- Linux 原生版：DroidDeck（在 Droid-Deck 组织下，不在 GameNative）是 APK 里跑 SteamOS 式桌面
+  + ARM64 Proton + FEX，星数比 Winlator 系高一个量级、日更。那个场景里桌面文件管理器已有 Dolphin
+  占位（这点是推断，没实测它装了什么）。Win32 代码复用率为零，不做
+- 脱离 fork 网络：入口在仓库 Settings 底部 Danger Zone，位置没实测、不可逆，
+  点之前要先确认
+- 1.4.0 只有本地 exe，tag 与 Release 都还没发
 
 ## 约束
 
