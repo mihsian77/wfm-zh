@@ -338,6 +338,10 @@ struct LC_STR {
     wchar_t* manage_assoc;
     wchar_t* calc_sha1;
     wchar_t* font_size;
+    // 1.4.0：回收站
+    wchar_t* trash_restore;
+    wchar_t* trash_empty;
+    wchar_t* msg_delete_crossvol;
 };
 
 extern struct LC_STR lc_str;

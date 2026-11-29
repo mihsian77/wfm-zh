@@ -903,7 +903,11 @@ static struct ContextMenuItem cmiBatchRename = {NULL, &onMenuItemBatchRenameClic
 static struct ContextMenuItem cmiFolderSize = {NULL, &onMenuItemFolderSizeClick, NULL};
 static struct ContextMenuItem cmiCopyTo = {NULL, &onMenuItemCopyToClick, NULL};
 static struct ContextMenuItem cmiMoveTo = {NULL, &onMenuItemMoveToClick, NULL};
+void onMenuItemTrashRestoreClick(void);
+void onMenuItemTrashEmptyClick(void);
 static struct ContextMenuItem cmiAddToFav = {NULL, &onMenuItemAddToFavClick, NULL};
+static struct ContextMenuItem cmiTrashRestore = {NULL, &onMenuItemTrashRestoreClick, NULL};
+static struct ContextMenuItem cmiTrashEmpty = {NULL, &onMenuItemTrashEmptyClick, NULL};
 // 启动器（RamBooster 风格）：释放内存后启动目标，可选择通过外部启动器 exe。
 
 // 启动器 / 启动参数菜单处理函数的前向声明（在下面定义）。
@@ -921,6 +925,8 @@ void onMenuItemRunSingleThreadClick(void);
 void onMenuItemRunNoSplashClick(void);
 void onMenuItemRunSafeModeClick(void);
 void onMenuItemFolderSizeClick(void);
+void onMenuItemTrashRestoreClick(void);
+void onMenuItemTrashEmptyClick(void);
 void onMenuItemHashSHA1Click(void);
 void onMenuItemHashSHA256Click(void);
 void onMenuItemProcessManagerClick(void);
@@ -2046,6 +2052,21 @@ static void createContextMenu(enum ContextMenuType type) {
         if (type == MENU_MULTIPLE) addContextMenuItem(hMenu, id++, &cmiBatchRename, false);
         addContextMenuItem(hMenu, id++, &cmiDelete, false);
 
+        // 回收站：选中的东西在 .trash 里才有还原，当前目录在 .trash 里才有清空
+        {
+            wchar_t curDir[MAX_PATH] = {0};
+            if (currPathFileNode) getFileNodePath(currPathFileNode, curDir);
+            bool inTrashDir = bfmIsTrashPath(curDir);
+            bool selInTrash = false;
+            if (numSelectedItems > 0) {
+                wchar_t selPath[MAX_PATH] = {0};
+                getFileNodePath(selectedItems[0], selPath);
+                selInTrash = bfmIsTrashPath(selPath);
+            }
+            if (selInTrash) addContextMenuItem(hMenu, id++, &cmiTrashRestore, false);
+            if (inTrashDir) addContextMenuItem(hMenu, id++, &cmiTrashEmpty, false);
+        }
+
         if (type == MENU_SINGLE) {
             addContextMenuItem(hMenu, id++, &cmiRename, true);
             addContextMenuItem(hMenu, id++, &cmiCopyPath, false);
@@ -2974,6 +2995,8 @@ static void initContextMenuTexts(void) {
     cmiCopyTo.text = lc_str.copy_to;
     cmiMoveTo.text = lc_str.move_to;
     cmiAddToFav.text = lc_str.add_to_favorites;
+    cmiTrashRestore.text = lc_str.trash_restore;
+    cmiTrashEmpty.text = lc_str.trash_empty;
     cmiBatchRename.text = lc_str.batch_rename;
     cmiLauncherBoost.text = lc_str.launcher_boost;
     cmiLauncherBoostAggressive.text = lc_str.launcher_boost_aggressive;
@@ -4823,11 +4846,55 @@ static void refreshPane(struct Pane* p) {
     updatePaneLabel(p);
 }
 
+static void applyPendingSelection(void);
+
 void refreshContentView() {
     // 保持活动面板的存储路径与全局光标同步，然后刷新它。
 
     activePane()->currPath = currPathFileNode;
     refreshPane(activePane());
+    applyPendingSelection();
+}
+
+// 粘贴/还原之后要把落地的文件选出来，不然用户还得自己翻。
+// 路径先存副本，等刷新完再按路径匹配，避免列表里的节点指针已经换过一轮。
+#define PENDING_SEL_MAX 64
+static wchar_t pendingSelPaths[PENDING_SEL_MAX][MAX_PATH];
+static int pendingSelCount = 0;
+
+void cvSetPendingSelection(wchar_t** paths, int count) {
+    pendingSelCount = 0;
+    if (!paths) return;
+    for (int i = 0; i < count && pendingSelCount < PENDING_SEL_MAX; i++) {
+        if (!paths[i] || !paths[i][0]) continue;
+        wcscpy_s(pendingSelPaths[pendingSelCount], MAX_PATH, paths[i]);
+        pendingSelCount++;
+    }
+}
+
+static void applyPendingSelection(void) {
+    if (pendingSelCount <= 0) return;
+    struct Pane* p = activePane();
+    if (!p || !p->hwndList) { pendingSelCount = 0; return; }
+
+    ListView_SetItemState(p->hwndList, -1, 0, LVIS_SELECTED);
+    int firstHit = -1;
+    for (int i = 0; i < p->numItems; i++) {
+        wchar_t path[MAX_PATH] = {0};
+        getFileNodePath(p->items[i].node, path);
+        for (int k = 0; k < pendingSelCount; k++) {
+            if (_wcsicmp(path, pendingSelPaths[k]) == 0) {
+                ListView_SetItemState(p->hwndList, i, LVIS_SELECTED, LVIS_SELECTED);
+                if (firstHit < 0) firstHit = i;
+                break;
+            }
+        }
+    }
+    if (firstHit >= 0) {
+        ListView_SetItemState(p->hwndList, firstHit, LVIS_FOCUSED, LVIS_FOCUSED);
+        ListView_EnsureVisible(p->hwndList, firstHit, FALSE);
+    }
+    pendingSelCount = 0;
 }
 
 
@@ -6395,6 +6462,31 @@ static void onMenuItemFolderSizeClick(void) {
     req->node=selectedItems[0]; req->hwnd=hwndMain;
     HANDLE hSize = CreateThread(NULL,0,folderSizeThread,req,0,NULL);
     if (hSize) CloseHandle(hSize); else free(req);
+}
+
+// 右键「还原」：按 index.tsv 里记的原路径搬回去。原位被占了或原目录没了都会搬不动。
+void onMenuItemTrashRestoreClick(void) {
+    updateSelectedItems();
+    if (numSelectedItems <= 0) return;
+
+    int ok = 0, failed = 0;
+    for (int i = 0; i < numSelectedItems; i++) {
+        wchar_t path[MAX_PATH] = {0};
+        getFileNodePath(selectedItems[i], path);
+        if (bfmRestoreFromTrash(path)) ok++; else failed++;
+    }
+    if (ok > 0) navigateRefresh();
+    if (failed > 0) {
+        wchar_t msg[160] = {0};
+        swprintf_s(msg, 160, L"%ls (%d)", lc_str.trash_restore, failed);
+        MessageBoxW(hwndMain, msg, lc_str.trash_restore, MB_OK | MB_ICONWARNING);
+    }
+}
+
+// 右键「清空回收站」：把 .trash 底下全清掉，索引一并删
+void onMenuItemTrashEmptyClick(void) {
+    if (!showConfirmDialog(hwndMain, lc_str.trash_empty, lc_str.trash_empty)) return;
+    if (bfmEmptyTrash()) navigateRefresh();
 }
 
 // ---------- Compare panes: select items that differ ----------

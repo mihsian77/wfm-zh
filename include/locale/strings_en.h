@@ -187,6 +187,9 @@ static inline void loadStrings_en() {
     lc_str.manage_assoc = L"Manage file associations...";
     lc_str.calc_sha1 = L"Calculate SHA1";
     lc_str.font_size = L"Font size";
+    lc_str.trash_restore = L"Restore";
+    lc_str.trash_empty = L"Empty Recycle Bin";
+    lc_str.msg_delete_crossvol = L"Some files are not on the system drive. They will be deleted permanently.";
 }
 
 #endif

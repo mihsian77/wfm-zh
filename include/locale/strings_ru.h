@@ -187,6 +187,9 @@ static inline void loadStrings_ru() {
     lc_str.manage_assoc = L"Управление ассоциациями...";
     lc_str.calc_sha1 = L"Вычислить SHA1";
     lc_str.font_size = L"Размер шрифта";
+    lc_str.trash_restore = L"Восстановить";
+    lc_str.trash_empty = L"Очистить корзину";
+    lc_str.msg_delete_crossvol = L"Часть файлов не на системном диске. Они будут удалены безвозвратно.";
 }
 
 #endif
