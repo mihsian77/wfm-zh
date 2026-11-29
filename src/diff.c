@@ -1,5 +1,6 @@
 #include "main.h"
 #include "diff.h"
+#include "theme.h"
 
 #define DIFF_MAX_LINES 2000
 
@@ -148,6 +149,16 @@ static HWND g_diffList = NULL;
 
 static LRESULT CALLBACK DiffWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+    case WM_ERASEBKGND: {
+        // 窗口底色跟着主题走，否则深色下只有列表变暗、边上一圈还是浅色。
+        HDC hdc = (HDC)wParam;
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        HBRUSH br = CreateSolidBrush(themeFaceBg());
+        FillRect(hdc, &rc, br);
+        DeleteObject(br);
+        return 1;
+    }
     case WM_CREATE: {
         g_diffList = CreateWindowEx(0, WC_LISTVIEWW, NULL,
             WS_VISIBLE | WS_CHILD | LVS_REPORT | LVS_OWNERDRAWFIXED | WS_BORDER | WS_VSCROLL,
@@ -193,10 +204,19 @@ static LRESULT CALLBACK DiffWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
         if (dis->CtlType != ODT_LISTVIEW) break;
         DiffLineType t = (DiffLineType)dis->itemData;
-        COLORREF bg = RGB(255, 255, 255);
-        COLORREF fg = RGB(0, 0, 0);
-        if (t == DIFF_LEFT_ONLY) { bg = RGB(255, 220, 220); fg = RGB(120, 0, 0); }
-        else if (t == DIFF_RIGHT_ONLY) { bg = RGB(220, 255, 220); fg = RGB(0, 80, 0); }
+        // 底色与正文跟随主题，只有"仅左侧/仅右侧"的红绿按明暗各给一套，
+        // 保留区分的语义，深色下也不至于拿白底照眼睛。
+        COLORREF bg = themeFaceBg();
+        COLORREF fg = themeFaceText();
+        bool dark = isDarkMode();
+        if (t == DIFF_LEFT_ONLY) {
+            bg = dark ? RGB(70, 26, 26) : RGB(255, 220, 220);
+            fg = dark ? RGB(255, 168, 168) : RGB(120, 0, 0);
+        }
+        else if (t == DIFF_RIGHT_ONLY) {
+            bg = dark ? RGB(22, 62, 30) : RGB(220, 255, 220);
+            fg = dark ? RGB(158, 242, 170) : RGB(0, 80, 0);
+        }
         HBRUSH br = CreateSolidBrush(bg);
         FillRect(dis->hDC, &dis->rcItem, br);
         DeleteObject(br);

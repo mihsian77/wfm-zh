@@ -24,6 +24,9 @@
 #include <wincrypt.h>
 #include <tlhelp32.h>
 
+// mingw-w64 8.0 的头里没有这个原型（kernel32 里有实现），自己声明一份免得走隐式声明
+__declspec(dllimport) BOOL WINAPI QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR, PDWORD);
+
 #define COLUMN_NAME_IDX 0
 #define COLUMN_TYPE_IDX 1
 #define COLUMN_SIZE_IDX 2
@@ -1063,6 +1066,24 @@ bool cvSplitOn() {
     return splitOn;
 }
 
+// setCurrPathFromString 是整条链换掉：旧的 free 了，新的挂到全局指针上。
+// 活动面板自己还揣着旧链的地址，导航一次就悬空。每次导航后把它指回新链。
+void cvSyncActivePanePath() {
+    if (currPathFileNode) panes[activeIdx].currPath = currPathFileNode;
+}
+
+// 标签页保存用。直接读两个面板各自的链，不切活动面板，避免切换带来的刷新与闪烁。
+void cvGetPanePaths(wchar_t* path0, wchar_t* path1) {
+    if (path0) {
+        struct FileNode* n = (activeIdx == 0) ? currPathFileNode : panes[0].currPath;
+        if (n) getFileNodePath(n, path0); else path0[0] = L'\0';
+    }
+    if (path1) {
+        struct FileNode* n = (activeIdx == 1) ? currPathFileNode : panes[1].currPath;
+        if (n) getFileNodePath(n, path1); else path1[0] = L'\0';
+    }
+}
+
 // 应用字体到所有面板的列表和路径标签（供main.c切换字体大小时调用）
 void cvApplyFont(HFONT font) {
     for (int i = 0; i < NUM_PANES; i++) {
@@ -1345,7 +1366,9 @@ void clearContentView() {
 static void execCommandLine(wchar_t *command) {
     SHELLEXECUTEINFO shExecInfo = {0};
     shExecInfo.cbSize = sizeof(SHELLEXECUTEINFO);
-    shExecInfo.fMask = SEE_MASK_NOCLOSEPROCESS;
+    // 不要 NOCLOSEPROCESS：这个函数在 UI 线程上跑，拿到句柄就得有人等它。
+    // 自定义命令可能指向常驻程序，等下去主窗口会一直卡着，不如交出去就不管。
+    shExecInfo.fMask = 0;
     shExecInfo.hwnd = hwndMain;
     shExecInfo.lpVerb = NULL;
     shExecInfo.lpFile = L"C:\\windows\\system32\\cmd.exe";
@@ -1354,8 +1377,6 @@ static void execCommandLine(wchar_t *command) {
     shExecInfo.nShow = SW_SHOW;
     shExecInfo.hInstApp = NULL;
     ShellExecuteEx(&shExecInfo);
-    WaitForSingleObject(shExecInfo.hProcess, INFINITE);
-    CloseHandle(shExecInfo.hProcess);
 }
 
 // ---------------------------------------------------------------------------
@@ -1732,8 +1753,12 @@ static void createContextMenuFromRegistry(int* id) {
                 cmItem->text = subitemName;
                 cmItem->proc = NULL;
 
-                wchar_t *cmdData = malloc(1024);
-                wcscpy_s(cmdData, MAX_PATH, itemValue);
+                // 按实际长度分配：原来固定 malloc(1024) 却按 MAX_PATH 字符做容量检查，
+                // 命令超过 260 字符时 wcscpy_s 会判定缓冲区不足，默认行为是直接终止进程。
+                int cmdCap = (int)wcslen(itemValue) + 1;
+                wchar_t *cmdData = malloc(cmdCap * sizeof(wchar_t));
+                if (!cmdData) break;
+                wcscpy_s(cmdData, cmdCap, itemValue);
 
                 wchar_t path[MAX_PATH] = {0};
                 getFileNodePath(selectedItems[0], path);
@@ -2122,7 +2147,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
 
                     if (useThumb && g_hThumbImageList) {
                         // 缩略图/自定义图标：48x48
-                        int iconW = THUMB_SIZE, iconH = THUMB_SIZE;
+                        int iconW = THUMB_SIZE;
                         int iconX = rc.left + (rc.right - rc.left - iconW) / 2;
                         int iconY = rc.top + 4;
                         ImageList_Draw(g_hThumbImageList, thumbIdx, hdc, iconX, iconY, ILD_TRANSPARENT);
@@ -2766,7 +2791,8 @@ void searchFor(wchar_t* keyword) {
     p->searchData->canceled = false;
     p->searchData->pane = p;
 
-    CreateThread(NULL, 0, searchTask, p->searchData, 0, NULL);
+    HANDLE hSearch = CreateThread(NULL, 0, searchTask, p->searchData, 0, NULL);
+    if (hSearch) CloseHandle(hSearch);
 }
 
 void setViewStyle(enum ViewStyle newViewStyle) {
@@ -2859,55 +2885,6 @@ static void createLVColumns(HWND hwndList) {
 
 // 容器主题，导致标题不可读。改为自绘深色。
 
-static WNDPROC OrigHeaderProc = NULL;
-
-static LRESULT CALLBACK HeaderWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    if (msg == WM_ERASEBKGND) return 1;
-    if (msg == WM_PAINT) {
-        PAINTSTRUCT ps;
-        HDC hdc = BeginPaint(hwnd, &ps);
-        RECT rc;
-        GetClientRect(hwnd, &rc);
-
-        HBRUSH bg = CreateSolidBrush(themeFaceBg());
-        FillRect(hdc, &rc, bg);
-        DeleteObject(bg);
-
-        HGDIOBJ oldFont = SelectObject(hdc, getUIFont());
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, themeFaceText());
-        HPEN pen = CreatePen(PS_SOLID, 1, themeFaceLine());
-        HGDIOBJ oldPen = SelectObject(hdc, pen);
-
-        int count = (int)SendMessage(hwnd, HDM_GETITEMCOUNT, 0, 0);
-        for (int i = 0; i < count; i++) {
-            RECT ir;
-            if (!(BOOL)SendMessage(hwnd, HDM_GETITEMRECT, i, (LPARAM)&ir)) continue;
-
-            wchar_t text[64] = {0};
-            HDITEM hdi = {0};
-            hdi.mask = HDI_TEXT;
-            hdi.pszText = text;
-            hdi.cchTextMax = 64;
-            SendMessage(hwnd, HDM_GETITEM, i, (LPARAM)&hdi);
-
-            RECT tr = ir;
-            tr.left += 8;
-            tr.right -= 4;
-            DrawText(hdc, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-
-            MoveToEx(hdc, ir.right - 1, ir.top + 3, NULL);
-            LineTo(hdc, ir.right - 1, ir.bottom - 3);
-        }
-
-        SelectObject(hdc, oldPen);
-        DeleteObject(pen);
-        SelectObject(hdc, oldFont);
-        EndPaint(hwnd, &ps);
-        return 0;
-    }
-    return CallWindowProc(OrigHeaderProc, hwnd, msg, wParam, lParam);
-}
 
 // 调整列宽以适应面板，确保四列永不溢出（无水平滚动条）：
 
@@ -4415,69 +4392,6 @@ void onMenuItemHashSHA256Click(void) {
     copyFileHash(path, CALG_SHA_256, L"SHA256");
 }
 
-// ============================================================================
-// 进程管理器：通过 Toolhelp32 列出运行中的进程，允许终止。
-// 重写版：使用自定义窗口类，确保关闭按钮和右上角X可以正常关闭窗口。
-
-// ============================================================================
-static HWND hProcDlg = NULL;
-static HWND hProcList = NULL;
-
-static void refreshProcessList(void) {
-    SendMessageW(hProcList, LB_RESETCONTENT, 0, 0);
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return;
-    PROCESSENTRY32W pe;
-    pe.dwSize = sizeof(PROCESSENTRY32W);
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            wchar_t item[260];
-            swprintf_s(item, 260, L"%ls  (PID: %lu)", pe.szExeFile, pe.th32ProcessID);
-            int idx = (int)SendMessageW(hProcList, LB_ADDSTRING, 0, (LPARAM)item);
-            SendMessageW(hProcList, LB_SETITEMDATA, idx, pe.th32ProcessID);
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-}
-
-// 进程管理器窗口过程
-static LRESULT CALLBACK procManagerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    switch (msg) {
-        case WM_COMMAND: {
-            WORD id = LOWORD(wParam);
-            if (id == 1002) {  // 结束进程
-                int sel = (int)SendMessageW(hProcList, LB_GETCURSEL, 0, 0);
-                if (sel >= 0) {
-                    DWORD pid = (DWORD)SendMessageW(hProcList, LB_GETITEMDATA, sel, 0);
-                    HANDLE hProc = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
-                    if (hProc) {
-                        TerminateProcess(hProc, 1);
-                        CloseHandle(hProc);
-                        refreshProcessList();
-                    } else {
-                        MessageBoxW(hwnd, L"无法结束该进程（权限不足）", L"错误", MB_OK | MB_ICONERROR);
-                    }
-                }
-            } else if (id == 1003) {  // 刷新
-                refreshProcessList();
-            } else if (id == IDOK || id == IDCANCEL) {  // 关闭
-                DestroyWindow(hwnd);
-            }
-            break;
-        }
-        case WM_CLOSE:
-            DestroyWindow(hwnd);
-            break;
-        case WM_DESTROY:
-            hProcDlg = NULL;
-            hProcList = NULL;
-            break;
-        default:
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-    return 0;
-}
-
 void onMenuItemProcessManagerClick(void) {
     // 直接调用 Winlator/Wine 自带的任务管理器（taskmgr.exe），信息更全
     ShellExecuteW(hwndMain, L"open", L"taskmgr.exe", NULL, NULL, SW_SHOW);
@@ -5884,55 +5798,6 @@ void recentMenu(void) {
 
 __declspec(dllimport) UINT WINAPI PrivateExtractIconsW(LPCWSTR, int, int, int, HICON*, UINT*, UINT, UINT);
 
-// 返回文件可用的最清晰图标及其真实像素大小。
-
-// 对没有内嵌图标的文件回退到 shell 关联图标。
-
-static HICON getBestFileIcon(const wchar_t* path, int* outW, int* outH) {
-    ensureComInitialized();
-    HICON hIcon = NULL;
-    static const int want[2] = { 256, 48 };
-    for (int k = 0; k < 2 && !hIcon; k++) {
-        HICON cand = NULL;
-        UINT got = PrivateExtractIconsW(path, 0, want[k], want[k], &cand, NULL, 1, 0);
-        // 0 / 0xFFFFFFFF 表示该尺寸下没有内嵌图标。
-
-        if (got != 0 && got != 0xFFFFFFFFu && cand) hIcon = cand;
-        else if (cand) DestroyIcon(cand);
-    }
-    bool fromShell = false;
-    if (!hIcon) {
-        SHFILEINFOW sfi = {0};
-        if (SHGetFileInfoW(path, 0, &sfi, sizeof(sfi),
-                           SHGFI_ICON | SHGFI_LARGEICON) && sfi.hIcon) {
-            hIcon = sfi.hIcon;
-            fromShell = true;
-        }
-    }
-    int w = 32, h = 32;
-    if (hIcon) {
-        ICONINFO ii = {0};
-        if (GetIconInfo(hIcon, &ii)) {
-            BITMAP bm = {0};
-            GetObject(ii.hbmColor ? ii.hbmColor : ii.hbmMask, sizeof(bm), &bm);
-            if (bm.bmWidth > 0) w = bm.bmWidth;
-            if (bm.bmHeight > 0) {
-                h = bm.bmHeight;
-                // 仅掩码图标存储堆叠的 AND + XOR 掩码，因此高度翻倍。
-
-                if (!ii.hbmColor) h /= 2;
-            }
-            if (ii.hbmMask) DeleteObject(ii.hbmMask);
-            if (ii.hbmColor) DeleteObject(ii.hbmColor);
-        }
-    }
-    (void)fromShell;
-    if (w <= 0) w = 32;
-    if (h <= 0) h = 32;
-    *outW = w; *outH = h;
-    return hIcon;
-}
-
 static void onMenuItemExtractIconClick(void) {
     updateSelectedItems();
     if(numSelectedItems!=1)return;
@@ -6088,6 +5953,7 @@ static BOOL saveIconsAsIco(HICON* icons, int* widths, int* heights, int count, c
         HDC hdc = GetDC(NULL);
         int gotLines = GetDIBits(hdc, ii.hbmColor, 0, h, colorBits, &bmi, DIB_RGB_COLORS);
         ReleaseDC(NULL, hdc);
+        if (gotLines == 0) { /* 提取失败则整幅跳过，避免拿半截像素去画 */ free(colorBits); if (ii.hbmColor) DeleteObject(ii.hbmColor); if (ii.hbmMask) DeleteObject(ii.hbmMask); continue; }
         // 获取掩码位图数据（AND掩码，高度是图标的2倍：上半XOR，下半AND）
         BYTE* maskBits = NULL;
         DWORD maskSize = 0;
@@ -6527,7 +6393,8 @@ static void onMenuItemFolderSizeClick(void) {
     if(numSelectedItems!=1||selectedItems[0]->type!=TYPE_DIR)return;
     struct FolderSizeReq* req=calloc(1,sizeof(struct FolderSizeReq));
     req->node=selectedItems[0]; req->hwnd=hwndMain;
-    CreateThread(NULL,0,folderSizeThread,req,0,NULL);
+    HANDLE hSize = CreateThread(NULL,0,folderSizeThread,req,0,NULL);
+    if (hSize) CloseHandle(hSize); else free(req);
 }
 
 // ---------- Compare panes: select items that differ ----------
