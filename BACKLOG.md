@@ -43,7 +43,7 @@ Winlator 桌面下的中文文件管理器。基于 The412Banner/banner-file-man
 
 ### 版本
 
-- [ ] 1.4.0 打 tag、发 Release（等确认，默认发；资产用 CI 出的 `wfm-zh-x64.zip`）
+- [x] 1.4.0 打 tag、发 Release（`v1.4.0` → release 462832020，资产 `wfm-zh-x64.zip`，workflow 全绿）
 
 ### 更远
 
@@ -75,7 +75,7 @@ Winlator 桌面下的中文文件管理器。基于 The412Banner/banner-file-man
   占位（这点是推断，没实测它装了什么）。Win32 代码复用率为零，不做
 - 脱离 fork 网络：入口在仓库 Settings 底部 Danger Zone，位置没实测、不可逆，
   点之前要先确认
-- 1.4.0 只有本地 exe，tag 与 Release 都还没发
+- ~~1.4.0 只有本地 exe，tag 与 Release 都还没发~~（已发，`v1.4.0`）
 
 ## 约束
 
