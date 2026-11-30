@@ -189,6 +189,7 @@ static inline void loadStrings_pt() {
     lc_str.font_size = L"Tamanho da fonte";
     lc_str.trash_restore = L"Restaurar";
     lc_str.trash_empty = L"Esvaziar Lixeira";
+    lc_str.trash_empty_failed = L"Alguns itens não puderam ser excluídos. O índice foi mantido para poder restaurá-los depois.";
     lc_str.msg_delete_crossvol = L"Alguns arquivos não estão na unidade do sistema. Serão excluídos permanentemente.";
 }
 

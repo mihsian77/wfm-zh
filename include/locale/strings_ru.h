@@ -189,6 +189,7 @@ static inline void loadStrings_ru() {
     lc_str.font_size = L"Размер шрифта";
     lc_str.trash_restore = L"Восстановить";
     lc_str.trash_empty = L"Очистить корзину";
+    lc_str.trash_empty_failed = L"Некоторые элементы не удалось удалить. Индекс сохранён, чтобы их можно было восстановить позже.";
     lc_str.msg_delete_crossvol = L"Часть файлов не на системном диске. Они будут удалены безвозвратно.";
 }
 

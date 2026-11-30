@@ -341,6 +341,7 @@ struct LC_STR {
     // 1.4.0：回收站
     wchar_t* trash_restore;
     wchar_t* trash_empty;
+    wchar_t* trash_empty_failed;
     wchar_t* msg_delete_crossvol;
 };
 

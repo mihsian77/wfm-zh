@@ -6486,7 +6486,11 @@ void onMenuItemTrashRestoreClick(void) {
 // 右键「清空回收站」：把 .trash 底下全清掉，索引一并删
 void onMenuItemTrashEmptyClick(void) {
     if (!showConfirmDialog(hwndMain, lc_str.trash_empty, lc_str.trash_empty)) return;
-    if (bfmEmptyTrash()) navigateRefresh();
+    if (!bfmEmptyTrash()) {
+        // 有东西没删掉（多半是被占用），索引会自动留下，别当全部清干净了
+        MessageBoxW(hwndMain, lc_str.trash_empty_failed, lc_str.trash_empty, MB_OK | MB_ICONWARNING);
+    }
+    navigateRefresh();
 }
 
 // ---------- Compare panes: select items that differ ----------

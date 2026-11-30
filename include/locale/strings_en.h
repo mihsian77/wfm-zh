@@ -189,6 +189,7 @@ static inline void loadStrings_en() {
     lc_str.font_size = L"Font size";
     lc_str.trash_restore = L"Restore";
     lc_str.trash_empty = L"Empty Recycle Bin";
+    lc_str.trash_empty_failed = L"Some items could not be deleted. The recovery index was kept, so the rest can still be restored.";
     lc_str.msg_delete_crossvol = L"Some files are not on the system drive. They will be deleted permanently.";
 }
 
