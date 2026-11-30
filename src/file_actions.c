@@ -382,6 +382,8 @@ static void extractAllISOFiles(void* handle, bool isCDImage, char* srcPath, wcha
 
 
 static bool bfmDeletePath(const wchar_t* path);
+static void bfmTrashEnforceLimit(void);
+static void bfmTrashCompactIndex(void);
 static bool bfmCopyPath(const wchar_t* src, const wchar_t* dst);
 
 // CopyFileEx 进度回调：累积当前复制的字节数并将百分比发送到
@@ -479,6 +481,8 @@ static bool bfmDeletePath(const wchar_t* path) {
 
 #define TRASH_DIR_NAME L".trash"
 #define TRASH_INDEX_NAME L"index.tsv"
+// 回收站最多留这么多个日期目录，再多就把最旧的清掉
+#define TRASH_MAX_DATE_DIRS 30
 
 static bool bfmTrashRoot(wchar_t* out) {
     // 放用户目录下更合适；Wine 里 USERPROFILE 一般指向 C:\users\<name>，取不到再退回 windows 目录
@@ -590,6 +594,7 @@ static bool bfmMoveToTrash(const wchar_t* path) {
         return false;
     }
     bfmTrashAppendIndex(path, dst);
+    bfmTrashEnforceLimit();
     return true;
 }
 
@@ -710,6 +715,123 @@ static void bfmTrashRemoveIndexEntry(const wchar_t* trashedPath) {
     free(out);
 }
 
+// 索引里指向的文件已经不在回收站了（外面手动删了、或者被下面的容量清理搬走），
+// 这种行留着没用，还原时还会查到一条假路径。顺手清一遍。
+static void bfmTrashCompactIndex(void) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return;
+    wchar_t idx[MAX_PATH] = {0};
+    if (wcslen(root) + 1 + wcslen(TRASH_INDEX_NAME) >= MAX_PATH) return;
+    swprintf_s(idx, MAX_PATH, L"%ls\\%ls", root, TRASH_INDEX_NAME);
+
+    wchar_t* buf = bfmReadTrashIndex();
+    if (!buf) return;
+
+    size_t total = wcslen(buf) + 2;
+    wchar_t* out = calloc(total, sizeof(wchar_t));
+    if (!out) { free(buf); return; }
+    size_t o = 0;
+    out[o++] = (wchar_t)0xFEFF;
+
+    int dropped = 0;
+    wchar_t* p = buf;
+    if (p[0] == (wchar_t)0xFEFF) p++;
+    wchar_t* cur = p;
+    while (cur && *cur) {
+        wchar_t* eol = cur;
+        while (*eol && *eol != L'\r' && *eol != L'\n') eol++;
+        bool more = (*eol != L'\0');
+        wchar_t save = *eol;
+        *eol = L'\0';
+
+        bool keep = true;
+        wchar_t* t1 = wcschr(cur, L'\t');
+        if (t1) {
+            wchar_t* t2 = wcschr(t1 + 1, L'\t');
+            if (t2 && GetFileAttributesW(t2 + 1) == INVALID_FILE_ATTRIBUTES) {
+                keep = false;
+                dropped++;
+            }
+        }
+        if (keep && o + (size_t)(eol - cur) + 2 < total) {
+            wmemcpy(out + o, cur, (size_t)(eol - cur));
+            o += (size_t)(eol - cur);
+            out[o++] = L'\r';
+            out[o++] = L'\n';
+        }
+        if (!more) break;
+        *eol = save;
+        cur = eol + 1;
+        while (*cur == L'\r' || *cur == L'\n') cur++;
+    }
+    free(buf);
+    if (dropped == 0) { free(out); return; }
+
+    HANDLE h = CreateFileW(idx, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) { free(out); return; }
+    DWORD written = 0;
+    WriteFile(h, out, (DWORD)(o * sizeof(wchar_t)), &written, NULL);
+    CloseHandle(h);
+    free(out);
+}
+
+// 日期目录只认 YYYYMMDD 这八个数字，别的目录（用户自己建的）不碰
+static bool bfmIsDateDirName(const wchar_t* name) {
+    if (!name) return false;
+    for (int i = 0; i < 8; i++) {
+        if (name[i] < L'0' || name[i] > L'9') return false;
+    }
+    return name[8] == L'\0';
+}
+
+static int bfmCmpFixed9(const void* a, const void* b) {
+    return wcscmp((const wchar_t*)a, (const wchar_t*)b);
+}
+
+// 日期目录堆太多就把最旧的清掉。名字是 YYYYMMDD，字典序就是时间序
+static void bfmTrashEnforceLimit(void) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return;
+    if (GetFileAttributesW(root) == INVALID_FILE_ATTRIBUTES) return;
+
+    wchar_t pat[MAX_PATH] = {0};
+    if (wcslen(root) + 3 >= MAX_PATH) return;
+    swprintf_s(pat, MAX_PATH, L"%ls\\*", root);
+
+    wchar_t* names = NULL;
+    int n = 0, cap = 0;
+    WIN32_FIND_DATAW fd = {0};
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        if (!bfmIsDateDirName(fd.cFileName)) continue;
+        if (n == cap) {
+            int newCap = cap ? cap * 2 : 32;
+            wchar_t* nn = realloc(names, (size_t)newCap * 9 * sizeof(wchar_t));
+            if (!nn) break;
+            names = nn;
+            cap = newCap;
+        }
+        wcscpy_s(names + (size_t)n * 9, 9, fd.cFileName);
+        n++;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+
+    if (n <= TRASH_MAX_DATE_DIRS) { free(names); return; }
+    qsort(names, (size_t)n, 9 * sizeof(wchar_t), bfmCmpFixed9);
+
+    int excess = n - TRASH_MAX_DATE_DIRS;
+    for (int i = 0; i < excess; i++) {
+        if (wcslen(root) + 1 + 8 >= MAX_PATH) continue;
+        wchar_t p[MAX_PATH] = {0};
+        swprintf_s(p, MAX_PATH, L"%ls\\%ls", root, names + (size_t)i * 9);
+        bfmDeletePath(p);
+    }
+    free(names);
+    bfmTrashCompactIndex();
+}
+
 bool bfmRestoreFromTrash(const wchar_t* trashedPath) {
     wchar_t orig[MAX_PATH] = {0};
     if (!bfmTrashLookupOriginal(trashedPath, orig)) return false;
@@ -753,6 +875,7 @@ bool bfmEmptyTrash(void) {
         FindClose(h);
     }
     if (allOk && haveIdx) DeleteFileW(idx);
+    if (!allOk) bfmTrashCompactIndex();
     return allOk;
 }
 

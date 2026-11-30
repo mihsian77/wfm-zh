@@ -736,12 +736,21 @@ HICON getExeIconEnhanced(const wchar_t* exePath) {
             }
         }
     }
-    // 存入缓存（包括NULL，表示已尝试过）
+    // 存入缓存（包括NULL，表示已尝试过）。满了就轮着覆盖最旧那格：
+    // 调用方都是画完就不管句柄，没人长期持有，覆盖时销毁旧图标是安全的。
+    // 原来满了直接不入缓存，每次重抽一个 HICON 又没人释放，是实打实的句柄泄漏
+    static int s_exeIconSlot = 0;
+    int slot;
     if (g_exeIconCacheCount < EXE_ICON_CACHE_MAX) {
-        wcscpy_s(g_exeIconCache[g_exeIconCacheCount].path, MAX_PATH, exePath);
-        g_exeIconCache[g_exeIconCacheCount].hIcon = hIcon;
+        slot = g_exeIconCacheCount;
         g_exeIconCacheCount++;
+    } else {
+        slot = s_exeIconSlot;
+        s_exeIconSlot = (s_exeIconSlot + 1) % EXE_ICON_CACHE_MAX;
+        if (g_exeIconCache[slot].hIcon) DestroyIcon(g_exeIconCache[slot].hIcon);
     }
+    wcscpy_s(g_exeIconCache[slot].path, MAX_PATH, exePath);
+    g_exeIconCache[slot].hIcon = hIcon;
     return hIcon;
 }
 

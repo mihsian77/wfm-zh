@@ -131,8 +131,8 @@
 
 #define APP_VERSION_MAJOR 1
 #define APP_VERSION_MINOR 4
-#define APP_VERSION_PATCH 0
-#define APP_VERSION_STR "1.4.0"
+#define APP_VERSION_PATCH 1
+#define APP_VERSION_STR "1.4.1"
 
 #define WIDEN_(x) L##x
 #define WIDEN(x) WIDEN_(x)
