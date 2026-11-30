@@ -287,10 +287,13 @@ INT_PTR CALLBACK FileActionDialogProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPA
                 if (actionData->numFailed > 0) {
                     int len = swprintf_s(msg, 1024, L"操作完成。成功 %d 个，失败 %d 个。\n\n失败文件：",
                                          actionData->successCount, actionData->numFailed);
+                    if (len < 0) len = 0;
                     for (int i = 0; i < actionData->numFailed && len < 900; i++) {
                         const wchar_t* name = wcsrchr(actionData->failedFiles[i], L'\\');
                         name = name ? name + 1 : actionData->failedFiles[i];
-                        len += swprintf_s(msg + len, 1024 - len, L"\n%ls", name);
+                        int w = swprintf_s(msg + len, 1024 - len, L"\n%ls", name);
+                        if (w < 0) break;  // 放不下就到这，别让 len 倒退把后面写乱
+                        len += w;
                     }
                     MessageBoxW(hwndDlg, msg, L"操作完成", MB_OK | MB_ICONWARNING);
                 } else {
@@ -556,27 +559,36 @@ static bool bfmMoveToTrash(const wchar_t* path) {
     if (wcslen(root) + 12 >= MAX_PATH) return false;
     wchar_t sub[MAX_PATH] = {0};
     swprintf_s(sub, MAX_PATH, L"%ls\\%04d%02d%02d", root, st.wYear, st.wMonth, st.wDay);
-    CreateDirectoryW(sub, NULL);
+    BOOL madeSub = CreateDirectoryW(sub, NULL);
 
     const wchar_t* name = wcsrchr(path, L'\\');
     name = name ? name + 1 : path;
-    if (!name[0]) return false;
+    if (!name[0]) { if (madeSub) RemoveDirectoryW(sub); return false; }
 
     wchar_t dst[MAX_PATH] = {0};
     int n = 0;
     do {
         if (n == 0) {
-            if (wcslen(sub) + 1 + wcslen(name) >= MAX_PATH) return false;
+            if (wcslen(sub) + 1 + wcslen(name) >= MAX_PATH) { if (madeSub) RemoveDirectoryW(sub); return false; }
             swprintf_s(dst, MAX_PATH, L"%ls\\%ls", sub, name);
         } else {
-            if (wcslen(sub) + 1 + wcslen(name) + 8 >= MAX_PATH) return false;
+            if (wcslen(sub) + 1 + wcslen(name) + 8 >= MAX_PATH) { if (madeSub) RemoveDirectoryW(sub); return false; }
             swprintf_s(dst, MAX_PATH, L"%ls\\%ls (%d)", sub, name, n);
         }
         n++;
     } while (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES && n < 1000);
 
-    if (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) return false;
-    if (!MoveFileW(path, dst)) return false;
+    if (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) {
+        // 同名撞到 1000 个还没位置，用时间戳兜底，别直接报失败
+        if (wcslen(sub) + 1 + wcslen(name) + 16 >= MAX_PATH) { if (madeSub) RemoveDirectoryW(sub); return false; }
+        swprintf_s(dst, MAX_PATH, L"%ls\\%ls (%02d%02d%02d%03d)", sub, name,
+                   st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    }
+    if (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) { if (madeSub) RemoveDirectoryW(sub); return false; }
+    if (!MoveFileW(path, dst)) {
+        if (madeSub) RemoveDirectoryW(sub);  // 只在目录是空的时候删得掉，不碰别的
+        return false;
+    }
     bfmTrashAppendIndex(path, dst);
     return true;
 }
@@ -642,12 +654,70 @@ static bool bfmTrashLookupOriginal(const wchar_t* trashedPath, wchar_t* origOut)
     return found;
 }
 
+// 还原成功后把对应那行从索引里去掉，免得索引越积越多脏行
+static void bfmTrashRemoveIndexEntry(const wchar_t* trashedPath) {
+    wchar_t root[MAX_PATH] = {0};
+    if (!bfmTrashRoot(root)) return;
+    wchar_t idx[MAX_PATH] = {0};
+    if (wcslen(root) + 1 + wcslen(TRASH_INDEX_NAME) >= MAX_PATH) return;
+    swprintf_s(idx, MAX_PATH, L"%ls\\%ls", root, TRASH_INDEX_NAME);
+
+    wchar_t* buf = bfmReadTrashIndex();
+    if (!buf) return;
+
+    size_t total = wcslen(buf) + 2;
+    wchar_t* out = calloc(total, sizeof(wchar_t));
+    if (!out) { free(buf); return; }
+    size_t o = 0;
+    out[o++] = (wchar_t)0xFEFF;
+
+    wchar_t* p = buf;
+    if (p[0] == (wchar_t)0xFEFF) p++;
+    wchar_t* cur = p;
+    while (cur && *cur) {
+        wchar_t* eol = cur;
+        while (*eol && *eol != L'\r' && *eol != L'\n') eol++;
+        bool more = (*eol != L'\0');
+        wchar_t save = *eol;
+        *eol = L'\0';
+
+        // 只丢掉「回收站内路径」那一列对得上的行，其余原样保留
+        bool drop = false;
+        wchar_t* t1 = wcschr(cur, L'\t');
+        if (t1) {
+            wchar_t* t2 = wcschr(t1 + 1, L'\t');
+            if (t2 && _wcsicmp(t2 + 1, trashedPath) == 0) drop = true;
+        }
+        if (!drop && o + (size_t)(eol - cur) + 2 < total) {
+            wmemcpy(out + o, cur, (size_t)(eol - cur));
+            o += (size_t)(eol - cur);
+            out[o++] = L'\r';
+            out[o++] = L'\n';
+        }
+
+        if (!more) break;
+        *eol = save;
+        cur = eol + 1;
+        while (*cur == L'\r' || *cur == L'\n') cur++;
+    }
+    free(buf);
+
+    HANDLE h = CreateFileW(idx, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) { free(out); return; }
+    DWORD written = 0;
+    WriteFile(h, out, (DWORD)(o * sizeof(wchar_t)), &written, NULL);
+    CloseHandle(h);
+    free(out);
+}
+
 bool bfmRestoreFromTrash(const wchar_t* trashedPath) {
     wchar_t orig[MAX_PATH] = {0};
     if (!bfmTrashLookupOriginal(trashedPath, orig)) return false;
     if (!orig[0]) return false;
     if (GetFileAttributesW(orig) != INVALID_FILE_ATTRIBUTES) return false;  // 原位已经被占了
-    return MoveFileW(trashedPath, orig) != FALSE;
+    if (!MoveFileW(trashedPath, orig)) return false;
+    bfmTrashRemoveIndexEntry(trashedPath);
+    return true;
 }
 
 bool bfmEmptyTrash(void) {
@@ -655,23 +725,35 @@ bool bfmEmptyTrash(void) {
     if (!bfmTrashRoot(root)) return false;
     if (GetFileAttributesW(root) == INVALID_FILE_ATTRIBUTES) return true;
 
+    // 索引文件最后再删：万一有东西没删掉（被占用之类），
+    // 索引还得留着当还原依据，不然剩下的文件就查不到原路径了
+    wchar_t idx[MAX_PATH] = {0};
+    bool haveIdx = false;
+    if (wcslen(root) + 1 + wcslen(TRASH_INDEX_NAME) < MAX_PATH) {
+        swprintf_s(idx, MAX_PATH, L"%ls\\%ls", root, TRASH_INDEX_NAME);
+        haveIdx = true;
+    }
+
     wchar_t pat[MAX_PATH] = {0};
     if (wcslen(root) + 3 >= MAX_PATH) return false;
     swprintf_s(pat, MAX_PATH, L"%ls\\*", root);
 
+    bool allOk = true;
     WIN32_FIND_DATAW fd = {0};
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do {
             if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
-            if (wcslen(root) + 1 + wcslen(fd.cFileName) >= MAX_PATH) continue;
+            if (haveIdx && _wcsicmp(fd.cFileName, TRASH_INDEX_NAME) == 0) continue;
+            if (wcslen(root) + 1 + wcslen(fd.cFileName) >= MAX_PATH) { allOk = false; continue; }
             wchar_t p[MAX_PATH] = {0};
             swprintf_s(p, MAX_PATH, L"%ls\\%ls", root, fd.cFileName);
-            bfmDeletePath(p);
+            if (!bfmDeletePath(p)) allOk = false;
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
-    return true;
+    if (allOk && haveIdx) DeleteFileW(idx);
+    return allOk;
 }
 
 // 把选中的路径写成 CF_HDROP 放进系统剪贴板。程序内的 clipboard[] 照旧保留，

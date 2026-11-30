@@ -187,6 +187,7 @@ static inline void loadStrings_zh() {
     lc_str.font_size = L"字体大小";
     lc_str.trash_restore = L"还原";
     lc_str.trash_empty = L"清空回收站";
+    lc_str.trash_empty_failed = L"有东西没能删掉，原路径记录已保留，剩下的以后还能还原";
     lc_str.msg_delete_crossvol = L"部分文件不在系统盘，将直接删除，不经过回收站";
 }
 
