@@ -64,7 +64,7 @@ static inline void loadStrings_en() {
     lc_str.extracting_files = L"Extracting files";
     lc_str.confirm_delete = L"Confirm Delete";
     lc_str.confirm_exit = L"Confirm Exit";
-    lc_str.search = L"Search";
+    lc_str.search = L"Search (* and ? supported)";
     lc_str.up = L"Up";
     
     lc_str.fmt_file = L"%ls File";
@@ -198,6 +198,7 @@ static inline void loadStrings_en() {
     lc_str.archive_extract_done = L"Extraction finished";
     lc_str.archive_read_failed = L"Could not read the archive. Check that 7-Zip is available.";
     lc_str.archive_truncated = L"Too many entries. Only part of the list is shown.";
+    lc_str.batch_rename_partial = L"Some names were left unchanged, most likely the target names already exist.";
     lc_str.archive_nothing_selected = L"Nothing is checked";
     lc_str.msg_delete_crossvol = L"Some files are not on the system drive. They will be deleted permanently.";
 }

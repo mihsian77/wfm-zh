@@ -64,7 +64,7 @@ static inline void loadStrings_zh() {
     lc_str.extracting_files = L"\u6b63\u5728\u89e3\u538b\u6587\u4ef6";
     lc_str.confirm_delete = L"\u786e\u8ba4\u5220\u9664";
     lc_str.confirm_exit = L"\u786e\u8ba4\u9000\u51fa";
-    lc_str.search = L"\u641c\u7d22";
+    lc_str.search = L"搜索（* 与 ? 可用）";
     lc_str.up = L"\u5411\u4e0a";
     lc_str.fmt_file = L"%ls \u6587\u4ef6";
     lc_str.msg_invalid_iso_image_file = L"\u65e0\u6548\u7684\u955c\u50cf\u6587\u4ef6\uff01";
@@ -196,6 +196,7 @@ static inline void loadStrings_zh() {
     lc_str.archive_extract_done = L"提取完成";
     lc_str.archive_read_failed = L"读不出压缩包内容，先检查 7-Zip 能不能用";
     lc_str.archive_truncated = L"条目太多，只列出了一部分，剩下的没显示";
+    lc_str.batch_rename_partial = L"有名字没改成，多半是目标名字已经存在";
     lc_str.archive_nothing_selected = L"没有勾选任何条目";
     lc_str.msg_delete_crossvol = L"部分文件不在系统盘，将直接删除，不经过回收站";
 }

@@ -2769,26 +2769,59 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
     return 0;
 }
 
+// 带长度上限的小写拷贝。strToLower 不检查目标长度，文件名能到 255 字符，
+// 原来直接往 64 字符的栈缓冲里写，长名字会踩坏后面的变量。
+static void lowerCopyLimited(const wchar_t* src, wchar_t* dst, int cap) {
+    int i = 0;
+    for (; src[i] && i < cap - 1; i++) dst[i] = towlower(src[i]);
+    dst[i] = L'\0';
+}
+
+// 支持 * 和 ? 的通配符匹配，回溯法，两串都已经转成小写
+static bool wildMatch(const wchar_t* pat, const wchar_t* str) {
+    const wchar_t* star = NULL;
+    const wchar_t* retry = NULL;
+    while (*str) {
+        if (*pat == L'?' || *pat == *str) {
+            pat++; str++;
+        } else if (*pat == L'*') {
+            star = pat++;
+            retry = str;
+        } else if (star) {
+            pat = star + 1;
+            str = ++retry;
+        } else {
+            return false;
+        }
+    }
+    while (*pat == L'*') pat++;
+    return *pat == L'\0';
+}
+
 static DWORD WINAPI searchTask(void* param) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     struct SearchData* searchData = (struct SearchData*)param;
     struct Pane* p = searchData->pane;
 
-    const int maxStackSize = 50;
+    // 目录深度上限。原来只给 50，深层目录会静默漏搜
+    const int maxStackSize = 256;
     struct FileNode* stack[maxStackSize];
     int stackSize = 0;
-    stack[stackSize++] = p->currPath->children;
+    if (p->currPath && p->currPath->children) stack[stackSize++] = p->currPath->children;
 
-    wchar_t keyword[64] = {0};
-    wchar_t name[64] = {0};
+    wchar_t keyword[256] = {0};
+    wchar_t name[512] = {0};
 
-    strToLower(searchData->keyword, keyword);
+    lowerCopyLimited(searchData->keyword, keyword, (int)(sizeof(keyword) / sizeof(keyword[0])));
+    // 带通配符就按通配符匹配，不带就走原来的子串
+    bool hasWild = (wcschr(keyword, L'*') != NULL || wcschr(keyword, L'?') != NULL);
 
     while (stackSize > 0 && p->numItems < 10000 && searchData->active) {
         struct FileNode* node = stack[--stackSize];
         while (node && searchData->active) {
-            strToLower(node->name, name);
-            if (wcsstr(name, keyword)) {
+            lowerCopyLimited(node->name, name, (int)(sizeof(name) / sizeof(name[0])));
+            bool hit = hasWild ? wildMatch(keyword, name) : (wcsstr(name, keyword) != NULL);
+            if (hit) {
                 SendMessage(p->hwndList, MSG_ADD_ITEM, 0, (LPARAM)node);
             }
 
@@ -6409,6 +6442,27 @@ static void onMenuItemViewTextClick(void) {
 }
 
 // ---------- Batch rename ----------
+// 把 name 里所有 find 换成 repl。find 为空时不动，避免原地打转
+static void replaceAllInName(wchar_t* name, int cap, const wchar_t* find, const wchar_t* repl) {
+    if (!find || !find[0] || !repl) return;
+    wchar_t tmp[MAX_PATH] = {0};
+    wcscpy_s(tmp, MAX_PATH, name);
+
+    wchar_t out[MAX_PATH] = {0};
+    size_t oi = 0;
+    const wchar_t* p = tmp;
+    while (*p) {
+        const wchar_t* hit = wcsstr(p, find);
+        size_t n = hit ? (size_t)(hit - p) : wcslen(p);
+        for (size_t k = 0; k < n && oi < MAX_PATH - 1; k++) out[oi++] = p[k];
+        if (!hit) break;
+        for (const wchar_t* r = repl; *r && oi < MAX_PATH - 1; r++) out[oi++] = *r;
+        p = hit + wcslen(find);
+    }
+    out[oi] = L'\0';
+    wcscpy_s(name, cap, out);
+}
+
 static void onMenuItemBatchRenameClick(void) {
     updateSelectedItems();
     if(numSelectedItems<2)return;
@@ -6417,23 +6471,24 @@ static void onMenuItemBatchRenameClick(void) {
     wchar_t* repl=InputDialog(lc_str.batch_rename,lc_str.replace_text,L"",true);
     if(!repl){free(find);return;}
     int i;
+    int failed=0;
     for(i=0;i<numSelectedItems;i++){
         wchar_t oldPath[MAX_PATH]={0}; getFileNodePath(selectedItems[i],oldPath);
         wchar_t newName[MAX_PATH]={0}; wcscpy_s(newName,MAX_PATH,selectedItems[i]->name);
-        wchar_t* pos=wcsstr(newName,find);
-        if(pos){
-            wchar_t result[MAX_PATH]={0};
-            size_t prefixLen=pos-newName;
-            wcsncpy_s(result,MAX_PATH,newName,prefixLen);
-            wcscat_s(result,MAX_PATH,repl);
-            wcscat_s(result,MAX_PATH,pos+wcslen(find));
-            wchar_t newPath[MAX_PATH]={0};
-            getFileNodePath(selectedItems[i]->parent,newPath);
-            wcscat_s(newPath,MAX_PATH,L"\\"); wcscat_s(newPath,MAX_PATH,result);
-            MoveFileW(oldPath,newPath);
-        }
+        // 原来是只换第一处，名字里出现两次的会只改一半，这里全部换掉
+        replaceAllInName(newName, MAX_PATH, find, repl);
+        if(wcscmp(newName, selectedItems[i]->name)==0) continue;
+
+        wchar_t newPath[MAX_PATH]={0};
+        getFileNodePath(selectedItems[i]->parent,newPath);
+        wcscat_s(newPath,MAX_PATH,L"\\"); wcscat_s(newPath,MAX_PATH,newName);
+
+        // 目标名字已经有人占着就不动，别把别人的文件覆盖了
+        if (GetFileAttributesW(newPath) != INVALID_FILE_ATTRIBUTES) { failed++; continue; }
+        if (!MoveFileW(oldPath,newPath)) failed++;
     }
     free(find); free(repl);
+    if (failed > 0) MessageBoxW(hwndMain, lc_str.batch_rename_partial, lc_str.batch_rename, MB_OK|MB_ICONWARNING);
     navigateRefresh();
 }
 

@@ -64,7 +64,7 @@ static inline void loadStrings_ru() {
     lc_str.extracting_files = L"Извлечение файлов";
     lc_str.confirm_delete = L"Подтвердить удаление";
     lc_str.confirm_exit = L"Подтвердить выход";
-    lc_str.search = L"Поиск";
+    lc_str.search = L"Поиск (можно * и ?)";
     lc_str.up = L"Вверх";
 
     lc_str.fmt_file = L"%ls Файл";
@@ -198,6 +198,7 @@ static inline void loadStrings_ru() {
     lc_str.archive_extract_done = L"Извлечение завершено";
     lc_str.archive_read_failed = L"Не удалось прочитать архив. Проверьте, доступен ли 7-Zip.";
     lc_str.archive_truncated = L"Слишком много элементов. Показана только часть списка.";
+    lc_str.batch_rename_partial = L"Часть имён не изменена: скорее всего, такие имена уже есть.";
     lc_str.archive_nothing_selected = L"Ничего не отмечено";
     lc_str.msg_delete_crossvol = L"Часть файлов не на системном диске. Они будут удалены безвозвратно.";
 }
