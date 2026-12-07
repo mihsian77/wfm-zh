@@ -188,6 +188,15 @@ static inline void loadStrings_zh() {
     lc_str.trash_restore = L"还原";
     lc_str.trash_empty = L"清空回收站";
     lc_str.trash_empty_failed = L"有东西没能删掉，原路径记录已保留，剩下的以后还能还原";
+    lc_str.archive_view = L"查看内容";
+    lc_str.archive_title = L"压缩包内容";
+    lc_str.archive_extract_sel = L"提取选中";
+    lc_str.archive_extract_all = L"全部提取";
+    lc_str.archive_extracting = L"正在提取…";
+    lc_str.archive_extract_done = L"提取完成";
+    lc_str.archive_read_failed = L"读不出压缩包内容，先检查 7-Zip 能不能用";
+    lc_str.archive_truncated = L"条目太多，只列出了一部分，剩下的没显示";
+    lc_str.archive_nothing_selected = L"没有勾选任何条目";
     lc_str.msg_delete_crossvol = L"部分文件不在系统盘，将直接删除，不经过回收站";
 }
 

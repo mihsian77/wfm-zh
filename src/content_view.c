@@ -878,6 +878,8 @@ static struct ContextMenuItem cmiEdit = {NULL, &onMenuItemEditClick, NULL};
 static struct ContextMenuItem cmiCut = {NULL, &onMenuItemCutClick, NULL};
 static struct ContextMenuItem cmiCopy = {NULL, &onMenuItemCopyClick, NULL};
 static struct ContextMenuItem cmiCreateShortcut = {NULL, &onMenuItemCreateShortcutClick, NULL};
+static void onMenuItemViewArchiveClick(void);
+static struct ContextMenuItem cmiViewArchive = {NULL, &onMenuItemViewArchiveClick, NULL};
 static struct ContextMenuItem cmiDelete = {NULL, &onMenuItemDeleteClick, NULL};
 static struct ContextMenuItem cmiRename = {NULL, &onMenuItemRenameClick, NULL};
 static struct ContextMenuItem cmiPaste = {NULL, &onMenuItemPasteClick, NULL};
@@ -2059,6 +2061,12 @@ static void createContextMenu(enum ContextMenuType type) {
         addContextMenuItem(hMenu, id++, &cmiCopy, true);
         addContextMenuItem(hMenu, id++, &cmiCreateShortcut, false);
         if (type == MENU_MULTIPLE) addContextMenuItem(hMenu, id++, &cmiBatchRename, false);
+        // 单选的压缩包给一条「查看内容」，只读列包内条目，不进去导航
+        if (numSelectedItems == 1 && selectedItems[0]->type == TYPE_FILE) {
+            wchar_t arcPath[MAX_PATH] = {0};
+            getFileNodePath(selectedItems[0], arcPath);
+            if (isArchiveExt(arcPath)) addContextMenuItem(hMenu, id++, &cmiViewArchive, false);
+        }
         addContextMenuItem(hMenu, id++, &cmiDelete, false);
 
         // 回收站：选中的东西在 .trash 里才有还原，当前目录在 .trash 里才有清空
@@ -2972,6 +2980,7 @@ static void initContextMenuTexts(void) {
     cmiCopy.text = lc_str.copy;
     cmiCreateShortcut.text = lc_str.create_shortcut;
     cmiDelete.text = lc_str.delete;
+    cmiViewArchive.text = lc_str.archive_view;
     cmiRename.text = lc_str.rename;
     cmiPaste.text = lc_str.paste;
     cmiPasteShortcut.text = lc_str.paste_shortcut;
@@ -4528,6 +4537,18 @@ void onMenuItemCopyClick() {
 void onMenuItemCreateShortcutClick() {
     updateSelectedItems();
     if (numSelectedItems > 0) createDesktopShortcuts(selectedItems, numSelectedItems);
+}
+
+void onMenuItemViewArchiveClick(void) {
+    if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
+    wchar_t arcPath[MAX_PATH] = {0};
+    getFileNodePath(selectedItems[0], arcPath);
+    if (!isArchiveExt(arcPath)) return;
+
+    // 提取落到当前面板的目录，跟「解压到此处」一致
+    wchar_t curDir[MAX_PATH] = {0};
+    if (currPathFileNode) getFileNodePath(currPathFileNode, curDir);
+    showArchiveContents(hwndMain, arcPath, curDir);
 }
 
 void onMenuItemDeleteClick() {

@@ -130,9 +130,9 @@
 // （res/resource.rc）；APP_VERSION 是关于对话框中显示的宽字符串。
 
 #define APP_VERSION_MAJOR 1
-#define APP_VERSION_MINOR 4
-#define APP_VERSION_PATCH 1
-#define APP_VERSION_STR "1.4.1"
+#define APP_VERSION_MINOR 5
+#define APP_VERSION_PATCH 0
+#define APP_VERSION_STR "1.5.0"
 
 #define WIDEN_(x) L##x
 #define WIDEN(x) WIDEN_(x)
@@ -342,6 +342,15 @@ struct LC_STR {
     wchar_t* trash_restore;
     wchar_t* trash_empty;
     wchar_t* trash_empty_failed;
+    wchar_t* archive_view;
+    wchar_t* archive_title;
+    wchar_t* archive_extract_sel;
+    wchar_t* archive_extract_all;
+    wchar_t* archive_extracting;
+    wchar_t* archive_extract_done;
+    wchar_t* archive_read_failed;
+    wchar_t* archive_nothing_selected;
+    wchar_t* archive_truncated;
     wchar_t* msg_delete_crossvol;
 };
 
