@@ -3,6 +3,7 @@
 
 void createToolbar();
 void toolbarCommand(int command);
+LRESULT toolbarCustomDraw(NMHDR* nmhdr);
 void onUpButtonClick();
 void onCopyButtonClick();
 void onCutButtonClick();

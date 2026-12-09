@@ -42,7 +42,26 @@ extern HWND hwndMain;
 HWND hwndToolbar = NULL;
 
 LRESULT CALLBACK ToolbarWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_ERASEBKGND && isDarkMode()) {
+        // 深色下工具栏空白区垫深色底，图标本身透明底、直接压在深底上清晰可辨
+        RECT rc; GetClientRect(hwnd, &rc);
+        HBRUSH b = CreateSolidBrush(themeFaceBg());
+        FillRect((HDC)wParam, &rc, b); DeleteObject(b);
+        return 1;
+    }
     return OrigWndProc(hwnd, msg, wParam, lParam);
+}
+
+// 工具栏自绘：深色下整条垫深色底。按钮改纯图标（无文字），
+// 规避 Wine 下按钮文字固定深色、深底不可读的问题；图标本身清晰可辨。
+LRESULT toolbarCustomDraw(NMHDR* nmhdr) {
+    LPNMTBCUSTOMDRAW tbcd = (LPNMTBCUSTOMDRAW)nmhdr;
+    if (tbcd->nmcd.dwDrawStage == CDDS_PREPAINT) {
+        RECT rc; GetClientRect(nmhdr->hwndFrom, &rc);
+        HBRUSH b = CreateSolidBrush(themeFaceBg());
+        FillRect(tbcd->nmcd.hdc, &rc, b); DeleteObject(b);
+    }
+    return CDRF_DODEFAULT;
 }
 
 void createToolButtons() {
@@ -105,7 +124,7 @@ void createToolButtons() {
     for (int i = 0, j = 0; i < NUM_BUTTONS; i++, j++) {
         tbButton.iBitmap = buttons[i].bmpId;
         tbButton.idCommand = TBBUTTON_COMMAND_OFFSET + i;
-        tbButton.iString = (INT_PTR)buttons[i].text;
+        tbButton.iString = 0;   // 纯图标按钮：Wine 下按钮文字固定深色，深底不可读，故不显示文字
 
         SendMessage(hwndToolbar, TB_INSERTBUTTON, j, (LPARAM)&tbButton);
 

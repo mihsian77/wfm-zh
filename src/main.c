@@ -1443,6 +1443,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 }
                 return 0;
             }
+            else if (nmhdr->hwndFrom == hwndToolbar) {
+                return toolbarCustomDraw(nmhdr);
+            }
             else return 0;
         }
     }

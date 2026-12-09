@@ -18,6 +18,7 @@ static const int buttonSize = 30;
 
 static WNDPROC OrigWndProc;
 static WNDPROC AddrEditOrigWndProc;
+static WNDPROC AddrEditWrapperOrigWndProc;
 static WNDPROC SearchEditOrigWndProc;
 static WNDPROC SearchEditWrapperOrigWndProc;
 
@@ -310,6 +311,19 @@ LRESULT CALLBACK SearchEditWrapperWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
     return SearchEditWrapperOrigWndProc(hwnd, msg, wParam, lParam);
 }
 
+LRESULT CALLBACK AddrEditWrapperWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    // 只读编辑框发 WM_CTLCOLORSTATIC，可编辑时发 WM_CTLCOLOREDIT，两种都垫深色
+    if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORSTATIC) {
+        HWND hwndControl = (HWND)lParam;
+        if (hwndControl == hwndAddrEdit) {
+            SetTextColor((HDC)wParam, themeFaceText());
+            SetBkColor((HDC)wParam, themeFaceBg());
+            return (LRESULT)getNavBtnBrush(false);
+        }
+    }
+    return AddrEditWrapperOrigWndProc(hwnd, msg, wParam, lParam);
+}
+
 LRESULT CALLBACK AddrEditWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_KILLFOCUS: {
@@ -454,8 +468,9 @@ void createNavbar() {
                                 
     OrigWndProc = (WNDPROC)SetWindowLongPtr(hwndNavbar, GWLP_WNDPROC, (LONG_PTR)NavbarWndProc);
 
-    hwndAddrEditWrapper = CreateWindowEx(0, WC_STATIC, NULL, WS_VISIBLE | WS_CHILD | WS_CLIPSIBLINGS | WS_BORDER, 
-                                         0, 0, 0, 0, hwndNavbar, (HMENU)NULL, globalHInstance, NULL);   
+    hwndAddrEditWrapper = CreateWindowEx(0, WC_STATIC, NULL, WS_VISIBLE | WS_CHILD | WS_CLIPSIBLINGS | WS_BORDER,
+                                         0, 0, 0, 0, hwndNavbar, (HMENU)NULL, globalHInstance, NULL);
+    AddrEditWrapperOrigWndProc = (WNDPROC)SetWindowLongPtr(hwndAddrEditWrapper, GWLP_WNDPROC, (LONG_PTR)AddrEditWrapperWndProc);
                                 
     hwndAddrEdit = CreateWindowEx(0, WC_EDIT, NULL, WS_VISIBLE | WS_CHILD | ES_AUTOHSCROLL | ES_LEFT,
                                   0, 0, 0, 0, hwndAddrEditWrapper, (HMENU)NULL, globalHInstance, NULL);
