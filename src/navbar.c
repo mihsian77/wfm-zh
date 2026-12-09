@@ -4,6 +4,7 @@
 
 #include <shlwapi.h>
 #include "main.h"
+#include "menu_draw.h"
 
 struct AddrButton { 
     HWND hwnd;
@@ -27,7 +28,13 @@ static HWND hwndSearchEdit;
 static HWND hwndGoButton;
 static HWND hwndRefreshButton;
 static HWND hwndSearchButton;
-static HANDLE hMorePopupMenu;
+// 「更多」菜单的节点索引：wID 就是数组下标。
+// 这里不能像原来那样把 FileNode* 挂 dwItemData——自绘菜单要拿那个字段挂 MenuEntry，
+// 两套语义挤一个字段会互相打架，所以节点改走这张平行表
+#define MORE_MAX 128
+static struct MenuEntry moreEntries[MORE_MAX];
+static struct FileNode* moreNodes[MORE_MAX];
+static int moreCount;
 
 static bool isEditMode;
 static wchar_t keyword[64] = {0};
@@ -76,29 +83,18 @@ static HBRUSH getNavBtnBrush(bool pressed) { ensureBrushes(); return pressed ? n
 
 static void createMorePopupMenu(struct FileNode* parent) {  
     HMENU menu = CreatePopupMenu();
-
-    MENUITEMINFO item = {0};
-    item.cbSize = sizeof(MENUITEMINFO);
-    item.fMask = MIIM_TYPE | MIIM_DATA | MIIM_ID;
-    item.fType = MFT_STRING;
-
     buildChildNodes(parent, false);
     
     struct FileNode* child = parent->children;
-    int index = 0;
-    while (child) {
-        if (child->type != TYPE_FILE) {         
-            item.dwTypeData = child->name;
-            item.cch = wcslen(child->name);
-            item.wID = index++;
-            item.dwItemData = (ULONG_PTR)child;         
-
-            InsertMenuItem(menu, -1, TRUE, &item);          
+    moreCount = 0;
+    while (child && moreCount < MORE_MAX) {
+        if (child->type != TYPE_FILE) {
+            moreNodes[moreCount] = child;
+            menuAddItem(menu, moreCount, child->name, MK_FOLDER, NULL, false, &moreEntries[moreCount]);
+            moreCount++;
         }
         child = child->sibling;
-    }       
-    
-    hMorePopupMenu = menu;
+    }
     POINT cursor;
     GetCursorPos(&cursor);
     TrackPopupMenu(menu, 0, cursor.x, cursor.y, 0, hwndNavbar, NULL);
@@ -169,8 +165,20 @@ LRESULT CALLBACK NavbarWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             }
             break;
         }
+        case WM_MEASUREITEM: {
+            MEASUREITEMSTRUCT* mis = (MEASUREITEMSTRUCT*)lParam;
+            if (mis->CtlType == ODT_MENU) {
+                menuDrawMeasure(mis);
+                return TRUE;
+            }
+            break;
+        }
         case WM_DRAWITEM: {
             DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+            if (dis->CtlType == ODT_MENU) {
+                menuDrawDraw(dis);
+                return TRUE;
+            }
             if (dis->CtlType != ODT_BUTTON) break;
 
             HDC hdc = dis->hDC;
@@ -273,12 +281,10 @@ LRESULT CALLBACK NavbarWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                 else refreshContentView();
             }
             else if (hwndControl == 0) {
-                MENUITEMINFO item;
-                item.cbSize = sizeof(MENUITEMINFO);
-                item.fMask = MIIM_DATA;
-                GetMenuItemInfo(hMorePopupMenu, LOWORD(wParam), FALSE, &item);
-                struct FileNode* node = (struct FileNode*)item.dwItemData;
-                
+                UINT id = LOWORD(wParam);
+                struct FileNode* node = (id < (UINT)moreCount) ? moreNodes[id] : NULL;
+                if (!node) return 0;
+
                 wchar_t path[MAX_PATH] = {0};
                 getFileNodePath(node, path);
                 
