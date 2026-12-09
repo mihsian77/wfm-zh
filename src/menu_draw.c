@@ -53,16 +53,25 @@ static HFONT menuFont(void) {
     return s_font;
 }
 
+// 菜单图标的目标尺寸。GetSystemMetrics 在高 DPI 下自己会放大，
+// 图标按这个尺寸取和画，高分屏上才不会一小块发糊
+static int iconSize(void) {
+    int s = GetSystemMetrics(SM_CXSMICON);
+    return s > 0 ? s : 16;
+}
+
 static HICON loadResIcon(int resId) {
+    int sz = iconSize();
     return (HICON)LoadImageW(globalHInstance, MAKEINTRESOURCEW(resId),
-                             IMAGE_ICON, 16, 16, 0);
+                             IMAGE_ICON, sz, sz, 0);
 }
 
 static HICON loadStockIcon(SHSTOCKICONID siid) {
     SHSTOCKICONINFO sii;
     memset(&sii, 0, sizeof(sii));
     sii.cbSize = sizeof(sii);
-    if (FAILED(SHGetStockIconInfo(siid, SHGSI_ICON | SHGSI_SMALLICON, &sii))) return NULL;
+    UINT flag = iconSize() > 16 ? SHGSI_LARGEICON : SHGSI_SMALLICON;
+    if (FAILED(SHGetStockIconInfo(siid, SHGSI_ICON | flag, &sii))) return NULL;
     return sii.hIcon;
 }
 
@@ -70,8 +79,9 @@ static HICON loadStockIcon(SHSTOCKICONID siid) {
 static HICON loadExtIcon(const wchar_t* fakeName) {
     SHFILEINFOW sfi;
     memset(&sfi, 0, sizeof(sfi));
+    UINT flag = iconSize() > 16 ? SHGFI_LARGEICON : SHGFI_SMALLICON;
     if (!SHGetFileInfoW(fakeName, FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(sfi),
-                        SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES)) return NULL;
+                        SHGFI_ICON | flag | SHGFI_USEFILEATTRIBUTES)) return NULL;
     return sfi.hIcon;
 }
 
@@ -79,8 +89,9 @@ static HICON loadExtIcon(const wchar_t* fakeName) {
 static HICON loadCmdIcon(void) {
     SHFILEINFOW sfi;
     memset(&sfi, 0, sizeof(sfi));
+    UINT flag = iconSize() > 16 ? SHGFI_LARGEICON : SHGFI_SMALLICON;
     if (SHGetFileInfoW(L"C:\\windows\\system32\\cmd.exe", 0, &sfi, sizeof(sfi),
-                       SHGFI_ICON | SHGFI_SMALLICON)) return sfi.hIcon;
+                       SHGFI_ICON | flag)) return sfi.hIcon;
     return loadStockIcon(SIID_APPLICATION);
 }
 
@@ -134,12 +145,13 @@ HICON menuIconGet(unsigned char icon) {
 }
 
 // 勾选：画个小勾，压掉图标的位置。字体无关，线条自己画
-static void drawCheck(HDC hdc, int x, int y, COLORREF c) {
-    HPEN pen = CreatePen(PS_SOLID, 2, c);
+static void drawCheck(HDC hdc, int x, int y, COLORREF c, int sz) {
+    // 坐标按 16 基准等比放大，线宽跟着走
+    HPEN pen = CreatePen(PS_SOLID, sz / 8 > 0 ? sz / 8 : 1, c);
     HGDIOBJ oldPen = SelectObject(hdc, pen);
-    MoveToEx(hdc, x + 3, y + 8, NULL);
-    LineTo(hdc, x + 7, y + 12);
-    LineTo(hdc, x + 13, y + 4);
+    MoveToEx(hdc, x + 3 * sz / 16, y + 8 * sz / 16, NULL);
+    LineTo(hdc, x + 7 * sz / 16, y + 12 * sz / 16);
+    LineTo(hdc, x + 13 * sz / 16, y + 4 * sz / 16);
     SelectObject(hdc, oldPen);
     DeleteObject(pen);
 }
@@ -157,10 +169,12 @@ bool menuDrawMeasure(MEASUREITEMSTRUCT* mis) {
     SelectObject(hdc, old);
     ReleaseDC(NULL, hdc);
 
-    // 图标列 + 文字 + 快捷键列 + 两边留白
-    int width = 28 + sz.cx + (me->accel ? az.cx + 36 : 8) + 16;
+    // 图标列 + 文字 + 快捷键列 + 两边留白。行高跟图标走，高分屏菜单才装得下
+    int isz = iconSize();
+    int colW = isz + 12;
+    int width = colW + sz.cx + (me->accel ? az.cx + 36 : 8) + 16;
     mis->itemWidth = (UINT)width;
-    mis->itemHeight = 24;
+    mis->itemHeight = 24 > isz + 8 ? 24 : isz + 8;
     return true;
 }
 
@@ -183,18 +197,19 @@ bool menuDrawDraw(const DRAWITEMSTRUCT* dis) {
     FillRect(hdc, &rc, br);
     DeleteObject(br);
 
-    int iconX = rc.left + 5;
-    int iconY = rc.top + (rc.bottom - rc.top - 16) / 2;
+    int isz = iconSize();
+    int iconX = rc.left + 5 * isz / 16;
+    int iconY = rc.top + (rc.bottom - rc.top - isz) / 2;
     if (checked) {
-        drawCheck(hdc, iconX, iconY, fg);
+        drawCheck(hdc, iconX, iconY, fg, isz);
     } else {
         HICON hi = menuIconGet(me->icon);
         if (hi) {
             if (grayed) {
                 DrawStateW(hdc, NULL, NULL, (LPARAM)hi, 0,
-                           iconX, iconY, 16, 16, DST_ICON | DSS_DISABLED);
+                           iconX, iconY, isz, isz, DST_ICON | DSS_DISABLED);
             } else {
-                DrawIconEx(hdc, iconX, iconY, hi, 16, 16, 0, NULL, DI_NORMAL);
+                DrawIconEx(hdc, iconX, iconY, hi, isz, isz, 0, NULL, DI_NORMAL);
             }
         }
     }
@@ -204,7 +219,7 @@ bool menuDrawDraw(const DRAWITEMSTRUCT* dis) {
     SetTextColor(hdc, fg);
 
     RECT tr = rc;
-    tr.left += 28;
+    tr.left += isz + 12;
     tr.right = me->accel ? rc.right - 92 : rc.right - 8;
     DrawTextW(hdc, me->textBuf, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
