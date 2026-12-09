@@ -881,6 +881,11 @@ static struct ContextMenuItem cmiCopy = {NULL, &onMenuItemCopyClick, NULL};
 static struct ContextMenuItem cmiCreateShortcut = {NULL, &onMenuItemCreateShortcutClick, NULL};
 static void onMenuItemViewArchiveClick(void);
 static struct ContextMenuItem cmiViewArchive = {NULL, &onMenuItemViewArchiveClick, NULL};
+// 包内只读菜单：提取是唯一落盘动作
+static void onMenuItemArchExtractClick(void);
+static void onMenuItemArchExtractAllClick(void);
+static struct ContextMenuItem cmiArchExtract = {NULL, &onMenuItemArchExtractClick, NULL};
+static struct ContextMenuItem cmiArchExtractAll = {NULL, &onMenuItemArchExtractAllClick, NULL};
 static struct ContextMenuItem cmiDelete = {NULL, &onMenuItemDeleteClick, NULL};
 static struct ContextMenuItem cmiRename = {NULL, &onMenuItemRenameClick, NULL};
 static struct ContextMenuItem cmiPaste = {NULL, &onMenuItemPasteClick, NULL};
@@ -1315,7 +1320,7 @@ static void updateStatusbar(struct Pane* p) {
 
     // 当前驱动器的可用空间（也受存储信息开关控制）
     wchar_t freeStr[48] = {0};
-    if (showMemoryInStatusbar && currPathFileNode) {
+    if (showMemoryInStatusbar && currPathFileNode && !currPathFileNode->isArch) {
         wchar_t path[MAX_PATH] = {0};
         getFileNodePath(currPathFileNode, path);
         if (wcslen(path) == 2 && path[1] == L':') wcscat_s(path, MAX_PATH, L"\\");
@@ -1494,6 +1499,12 @@ LRESULT CALLBACK ContentViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         }
         case WM_RBUTTONUP: {
             if (rightDragActive) {
+                // 包内虚拟目录不接受拖放搬运
+                if (currPathFileNode && currPathFileNode->isArch) {
+                    rightDragActive = false;
+                    rightDragPending = false;
+                    return 0;
+                }
                 // 右键拖拽结束：在鼠标位置弹出操作菜单
                 rightDragActive = false;
                 rightDragPending = false;
@@ -1993,6 +2004,18 @@ static void createContextMenu(enum ContextMenuType type) {
     hContextMenu = hMenu;
 
     int id = 0;
+
+    // 包内是虚拟目录，只有提取和复制路径有意义，其余操作一律不出
+    if (currPathFileNode && currPathFileNode->isArch) {
+        if (type == MENU_EMPTY) {
+            addContextMenuItem(hMenu, id++, &cmiArchExtractAll, false);
+        } else {
+            addContextMenuItem(hMenu, id++, &cmiArchExtract, false);
+            addContextMenuItem(hMenu, id++, &cmiArchExtractAll, true);
+            if (type == MENU_SINGLE) addContextMenuItem(hMenu, id++, &cmiCopyPath, true);
+        }
+        return;
+    }
 
     if (type == MENU_SINGLE || type == MENU_MULTIPLE) {
         // 压缩包操作（7z）：解压+测试（仅压缩包）/ 压缩（文件+文件夹+多选）
@@ -2857,6 +2880,11 @@ static DWORD WINAPI searchTask(void* param) {
 }
 
 void searchFor(wchar_t* keyword) {
+    if (currPathFileNode && currPathFileNode->isArch) {
+        MessageBoxW(hwndMain, lc_str.archive_readonly, lc_str.archive_title,
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     if (wcslen(keyword) == 0) return;
     struct Pane* p = activePane();
     if (p->searchData != NULL && p->searchData->active) {
@@ -3031,6 +3059,8 @@ static void initContextMenuTexts(void) {
     cmiCreateShortcut.text = lc_str.create_shortcut;
     cmiDelete.text = lc_str.delete;
     cmiViewArchive.text = lc_str.archive_view;
+    cmiArchExtract.text = lc_str.archive_extract_here;
+    cmiArchExtractAll.text = lc_str.archive_extract_all;
     cmiRename.text = lc_str.rename;
     cmiPaste.text = lc_str.paste;
     cmiPasteShortcut.text = lc_str.paste_shortcut;
@@ -3338,6 +3368,17 @@ void cvSyncOtherPane(const wchar_t* targetName) {
     }
 }
 
+// 包内只读守卫：虚拟目录里一切改文件的操作都不放行。
+// 键盘快捷键不走右键菜单，所以每个改文件的处理器都要过这一关
+static bool cvArchGuard(void) {
+    if (currPathFileNode && currPathFileNode->isArch) {
+        MessageBoxW(hwndMain, lc_str.archive_readonly, lc_str.archive_title,
+                    MB_OK | MB_ICONINFORMATION);
+        return true;
+    }
+    return false;
+}
+
 void onMenuItemUpClick() {
     navigateUp();
 }
@@ -3414,6 +3455,7 @@ static INT_PTR CALLBACK PropertiesDialogProc(HWND hwndDlg, UINT msg, WPARAM wPar
 }
 
 void onMenuItemPropertiesClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1) return;
     struct FileNode* node = selectedItems[0];
 
@@ -3486,6 +3528,7 @@ bool showConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* msg) {
 }
 
 void onMenuItemOpenAsAdminClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems == 1 && selectedItems[0]->type == TYPE_FILE) {
         wchar_t path[MAX_PATH] = {0};
         wchar_t parentPath[MAX_PATH] = {0};
@@ -3765,10 +3808,12 @@ static void showAssociationManager(void) {
 
 // 右键菜单：打开文件关联管理器
 static void onMenuItemManageAssocClick(void) {
+    if (cvArchGuard()) return;
     showAssociationManager();
 }
 
 void onMenuItemOpenWithClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t filePath[MAX_PATH] = {0};
     getFileNodePath(selectedItems[0], filePath);
@@ -4182,6 +4227,7 @@ static DWORD WINAPI launcherThread(LPVOID param) {
 // 这从不使用外部启动器——那是一个单独的显式操作。
 
 void onMenuItemLauncherBoostClick(void) {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     struct LauncherArg* a = (struct LauncherArg*)calloc(1, sizeof(struct LauncherArg));
     if (!a) return;
@@ -4197,6 +4243,7 @@ void onMenuItemLauncherBoostClick(void) {
 // 接近设备内存限制，在战斗/过场时有 OOM 杀死风险。
 
 void onMenuItemLauncherBoostAggressiveClick(void) {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     struct LauncherArg* a = (struct LauncherArg*)calloc(1, sizeof(struct LauncherArg));
     if (!a) return;
@@ -4460,6 +4507,7 @@ void onMenuItemRunAdaptiveFClick(void) { launchAdaptive(true); }
 // -screen-height 1080 用于自定义分辨率，或任何引擎特定标志）。
 
 void onMenuItemRunCustomClick(void) {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t* input = InputDialog(lc_str.arg_custom,
         lc_str.res_hint, L"", false);
@@ -4528,17 +4576,20 @@ static void copyFileHash(const wchar_t* path, ALG_ID algId, const wchar_t* algNa
 }
 
 void onMenuItemHashSHA1Click(void) {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t path[MAX_PATH] = {0}; getFileNodePath(selectedItems[0], path);
     copyFileHash(path, CALG_SHA1, L"SHA1");
 }
 void onMenuItemHashSHA256Click(void) {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t path[MAX_PATH] = {0}; getFileNodePath(selectedItems[0], path);
     copyFileHash(path, CALG_SHA_256, L"SHA256");
 }
 
 void onMenuItemProcessManagerClick(void) {
+    if (cvArchGuard()) return;
     // 直接调用 Winlator/Wine 自带的任务管理器（taskmgr.exe），信息更全
     ShellExecuteW(hwndMain, L"open", L"taskmgr.exe", NULL, NULL, SW_SHOW);
 }
@@ -4550,6 +4601,7 @@ void onMenuItemProcessManagerClick(void) {
 // 当配置了启动器时。
 
 void onMenuItemLauncherRunWithClick(void) {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     struct LauncherArg* a = (struct LauncherArg*)calloc(1, sizeof(struct LauncherArg));
     if (!a) return;
@@ -4563,6 +4615,7 @@ void onMenuItemLauncherRunWithClick(void) {
 // 右键菜单项：选择外部启动器 exe（如 RamBooster）并记住它。
 
 void onMenuItemLauncherChooseClick(void) {
+    if (cvArchGuard()) return;
     // 如果已配置启动器，让用户替换或清除它。
 
     // 指向另一个 exe 的过期启动器就是导致“加速运行”打开错误程序的原因
@@ -4617,6 +4670,7 @@ void onMenuItemLauncherChooseClick(void) {
 }
 
 void onMenuItemEditClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems == 1 && selectedItems[0]->type == TYPE_FILE) {
         static const wchar_t editorPath[] = L"C:\\windows\\notepad.exe";
 
@@ -4630,16 +4684,19 @@ void onMenuItemEditClick() {
 }
 
 void onMenuItemCutClick() {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if (numSelectedItems > 0) cutFiles(selectedItems, numSelectedItems);
 }
 
 void onMenuItemCopyClick() {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if (numSelectedItems > 0) copyFiles(selectedItems, numSelectedItems);
 }
 
 void onMenuItemCreateShortcutClick() {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if (numSelectedItems > 0) createDesktopShortcuts(selectedItems, numSelectedItems);
 }
@@ -4650,18 +4707,27 @@ void onMenuItemViewArchiveClick(void) {
     getFileNodePath(selectedItems[0], arcPath);
     if (!isArchiveExt(arcPath)) return;
 
-    // 提取落到当前面板的目录，跟「解压到此处」一致
-    wchar_t curDir[MAX_PATH] = {0};
-    if (currPathFileNode) getFileNodePath(currPathFileNode, curDir);
-    showArchiveContents(hwndMain, arcPath, curDir);
+    // 进包浏览：像进文件夹一样逛包内条目
+    avBrowseArchive(arcPath);
+}
+
+static void onMenuItemArchExtractClick(void) {
+    updateSelectedItems();
+    if (numSelectedItems > 0) avExtractNodes(selectedItems, numSelectedItems);
+}
+
+static void onMenuItemArchExtractAllClick(void) {
+    avExtractNodes(NULL, 0);
 }
 
 void onMenuItemDeleteClick() {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if (numSelectedItems > 0) deleteFiles(selectedItems, numSelectedItems);
 }
 
 void onMenuItemRenameClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems == 1) {
         wchar_t* result = InputDialog(lc_str.rename, lc_str.enter_new_name, selectedItems[0]->name, true);
         if (result) {
@@ -4680,6 +4746,7 @@ void onMenuItemRenameClick() {
 }
 
 void onMenuItemPasteClick() {
+    if (cvArchGuard()) return;
     wchar_t path[MAX_PATH] = {0};
     getFileNodePath(currPathFileNode, path);
     if (!isPathExists(path)) return;
@@ -4687,6 +4754,7 @@ void onMenuItemPasteClick() {
 }
 
 void onMenuItemPasteShortcutClick() {
+    if (cvArchGuard()) return;
     wchar_t path[MAX_PATH] = {0};
     getFileNodePath(currPathFileNode, path);
     if (!isPathExists(path)) return;
@@ -4694,6 +4762,7 @@ void onMenuItemPasteShortcutClick() {
 }
 
 void onMenuItemRefreshClick() {
+    if (cvArchGuard()) return;
     // 刷新当前面板（重新读取目录）
     if (currPathFileNode) {
         wchar_t path[MAX_PATH] = {0};
@@ -4703,6 +4772,7 @@ void onMenuItemRefreshClick() {
 }
 
 void onMenuItemNewFolderClick() {
+    if (cvArchGuard()) return;
     wchar_t path[MAX_PATH] = {0};
     getFileNodePath(currPathFileNode, path);
     if (!isPathExists(path)) return;
@@ -4740,6 +4810,7 @@ static void createFileWithExt(const wchar_t* defaultName, const wchar_t* content
 }
 
 void onMenuItemNewFileClick() {
+    if (cvArchGuard()) return;
     wchar_t path[MAX_PATH] = {0};
     getFileNodePath(currPathFileNode, path);
     if (!isPathExists(path)) return;
@@ -4770,6 +4841,7 @@ void onMenuItemSelectAllClick() {
 }
 
 void onMenuItemLoadISOImageClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1) {
         MessageBox(NULL, lc_str.msg_invalid_iso_image_file, lc_str.alert, MB_OK);
         return;
@@ -5079,6 +5151,7 @@ static void onMenuItemCopyPathClick() {
 // 在当前目录打开 cmd.exe
 
 static void onMenuItemOpenCmdClick() {
+    if (cvArchGuard()) return;
     if (!currPathFileNode) return;
     wchar_t path[MAX_PATH] = {0};
     getFileNodePath(currPathFileNode, path);
@@ -5278,6 +5351,7 @@ static void run7zExtract(const wchar_t* archive, const wchar_t* outDir) {
 }
 
 static void onMenuItemExtractHereClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t archive[MAX_PATH] = {0};
     getFileNodePath(selectedItems[0], archive);
@@ -5288,6 +5362,7 @@ static void onMenuItemExtractHereClick() {
 }
 
 static void onMenuItemExtractToFolderClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t archive[MAX_PATH] = {0};
     getFileNodePath(selectedItems[0], archive);
@@ -5356,6 +5431,7 @@ static void run7zCommand(const wchar_t* cmdArgs, const wchar_t* displayName) {
 
 // 测试压缩包完整性
 static void onMenuItemTestArchiveClick() {
+    if (cvArchGuard()) return;
     if (numSelectedItems != 1 || selectedItems[0]->type != TYPE_FILE) return;
     wchar_t archive[MAX_PATH] = {0};
     getFileNodePath(selectedItems[0], archive);
@@ -5593,6 +5669,8 @@ static IDataObjectVtbl dataObjVtbl = {
 // 从选中的文件路径构建 HDROP 全局内存块
 
 static HGLOBAL buildHDropFromSelection(void) {
+    // 包内条目没有真实路径，拖不出去
+    if (currPathFileNode && currPathFileNode->isArch) return NULL;
     // 收集路径
 
     wchar_t paths[1024]; // concatenated double-null terminated list
@@ -5788,12 +5866,21 @@ static HWND resolveListHwnd(HWND h) {
     return NULL;
 }
 static HRESULT STDMETHODCALLTYPE DropTarget_DragOver(IDropTarget* This, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect) {
+    if (currPathFileNode && currPathFileNode->isArch) {
+        if (pdwEffect) *pdwEffect = DROPEFFECT_NONE;
+        return S_OK;
+    }
     g_dropHwnd = paneListAtPoint(pt);
     *pdwEffect = ((DropTargetImpl*)This)->canAccept ? (g_dropHwnd ? DROPEFFECT_COPY : DROPEFFECT_NONE) : DROPEFFECT_NONE;
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE DropTarget_DragLeave(IDropTarget* This) { return S_OK; }
 static HRESULT STDMETHODCALLTYPE DropTarget_Drop(IDropTarget* This, IDataObject* pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect) {
+    // 包体只读，外部文件放不进虚拟目录
+    if (currPathFileNode && currPathFileNode->isArch) {
+        if (pdwEffect) *pdwEffect = DROPEFFECT_NONE;
+        return S_OK;
+    }
     FORMATETC fe = {CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
     STGMEDIUM stg = {0};
     if (pDataObj->lpVtbl->GetData(pDataObj, &fe, &stg) == S_OK) {
@@ -6006,6 +6093,7 @@ void recentMenu(void) {
 __declspec(dllimport) UINT WINAPI PrivateExtractIconsW(LPCWSTR, int, int, int, HICON*, UINT*, UINT, UINT);
 
 static void onMenuItemExtractIconClick(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if(numSelectedItems!=1)return;
     wchar_t srcPath[MAX_PATH]={0}; getFileNodePath(selectedItems[0],srcPath);
@@ -6487,6 +6575,7 @@ static void showIconInspector(const wchar_t* filePath) {
 
 // ---------- MD5 menu ----------
 static void onMenuItemMD5Click(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if(numSelectedItems!=1)return;
     wchar_t path[MAX_PATH]={0}; getFileNodePath(selectedItems[0],path);
@@ -6499,6 +6588,7 @@ static void onMenuItemMD5Click(void) {
 
 // ---------- Text viewer (read-only, up to 64KB) ----------
 static void onMenuItemViewTextClick(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if(numSelectedItems!=1)return;
     wchar_t path[MAX_PATH]={0}; getFileNodePath(selectedItems[0],path);
@@ -6541,6 +6631,7 @@ static void replaceAllInName(wchar_t* name, int cap, const wchar_t* find, const 
 }
 
 static void onMenuItemBatchRenameClick(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if(numSelectedItems<2)return;
     wchar_t* find=InputDialog(lc_str.batch_rename,lc_str.find_text,L"",true);
@@ -6571,6 +6662,7 @@ static void onMenuItemBatchRenameClick(void) {
 
 // ---------- Game mode: large icons + exe only ----------
 void onMenuItemGameModeClick(void) {
+    if (cvArchGuard()) return;
     gameMode=!gameMode;
     // 保持当前视图样式；仅过滤为文件夹 + .exe，避免 Wine LVS_ICON 渲染问题
 
@@ -6618,6 +6710,7 @@ static unsigned long __stdcall folderSizeThread(void* param) {
     return 0;
 }
 static void onMenuItemFolderSizeClick(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if(numSelectedItems!=1||selectedItems[0]->type!=TYPE_DIR)return;
     struct FolderSizeReq* req=calloc(1,sizeof(struct FolderSizeReq));
@@ -6628,6 +6721,7 @@ static void onMenuItemFolderSizeClick(void) {
 
 // 右键「还原」：按 index.tsv 里记的原路径搬回去。原位被占了或原目录没了都会搬不动。
 void onMenuItemTrashRestoreClick(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if (numSelectedItems <= 0) return;
 
@@ -6647,6 +6741,7 @@ void onMenuItemTrashRestoreClick(void) {
 
 // 右键「清空回收站」：把 .trash 底下全清掉，索引一并删
 void onMenuItemTrashEmptyClick(void) {
+    if (cvArchGuard()) return;
     if (!showConfirmDialog(hwndMain, lc_str.trash_empty, lc_str.trash_empty)) return;
     if (!bfmEmptyTrash()) {
         // 有东西没删掉（多半是被占用），索引会自动留下，别当全部清干净了
@@ -6757,6 +6852,7 @@ static void showTextResultDialog(const wchar_t* title, const wchar_t* body) {
 }
 
 void onMenuItemComparePanesClick(void) {
+    if (cvArchGuard()) return;
     struct Pane* p0=&panes[0]; struct Pane* p1=&panes[1];
     if(p0->numItems==0 && p1->numItems==0){
         MessageBoxW(hwndMain,lc_str.no_recent,lc_str.compare_panes,MB_OK|MB_ICONINFORMATION);
@@ -6847,6 +6943,7 @@ void onMenuItemComparePanesClick(void) {
 // 将活动面板中选中的文件与另一面板中第一个选中的文件进行比较。
 
 static void onMenuItemDiffClick(void) {
+    if (cvArchGuard()) return;
     struct Pane* cur = activePane();
     struct Pane* other = (activeIdx == 0) ? &panes[1] : &panes[0];
     int selCur = ListView_GetNextItem(cur->hwndList, -1, LVNI_SELECTED);
@@ -6883,6 +6980,7 @@ static void onMenuItemMoveToClick(void){copyOrMoveTo(true);}
 
 // ---------- Add to Favorites ----------
 static void onMenuItemAddToFavClick(void) {
+    if (cvArchGuard()) return;
     updateSelectedItems();
     if (numSelectedItems == 0) return;
     int added = 0;

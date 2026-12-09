@@ -6,11 +6,6 @@
 // 压缩包内容查看：跑 7z l -slt 把列表收进临时文件，解析后列在窗口里，
 // 勾选要的条目再用 7z x 带 @listfile 提取。只读，不改包体。
 
-#define AV_ID_LIST            2001
-#define AV_ID_EXTRACT_SEL     2002
-#define AV_ID_EXTRACT_ALL     2003
-#define AV_ID_CLOSE           2004
-
 #define AV_MSG_EXTRACT_DONE   (WM_APP + 90)
 #define AV_MAX_ITEMS          20000
 
@@ -24,20 +19,6 @@ struct AvItem {
     wchar_t time[20];
 };
 
-struct AvState {
-    HWND hwnd;
-    HWND hList;
-    HWND hBtnSel;
-    HWND hBtnAll;
-    HWND hBtnClose;
-    wchar_t archive[MAX_PATH];
-    wchar_t outDir[MAX_PATH];
-    wchar_t exe7z[MAX_PATH];
-    struct AvItem* items;
-    int count;
-    bool busy;
-};
-
 struct AvJob {
     wchar_t exe7z[MAX_PATH];
     wchar_t archive[MAX_PATH];
@@ -46,7 +27,9 @@ struct AvJob {
     HWND notify;
 };
 
-static struct AvState* g_av = NULL;
+extern struct FileNode* currPathFileNode;
+
+
 
 // 与 content_view.c 里的 find7z 是同一批候选，两边改动要一起改
 static bool avFind7z(wchar_t* out) {
@@ -202,67 +185,6 @@ static int avParseSlt(const wchar_t* text, struct AvItem** outItems) {
     return count;
 }
 
-static void avFormatSize(uint64_t sz, wchar_t* out, int cch) {
-    if (sz >= 1024ull * 1024 * 1024)
-        swprintf_s(out, cch, L"%.2f GB", (double)sz / (1024.0 * 1024 * 1024));
-    else if (sz >= 1024ull * 1024)
-        swprintf_s(out, cch, L"%.1f MB", (double)sz / (1024.0 * 1024));
-    else if (sz >= 1024)
-        swprintf_s(out, cch, L"%.1f KB", (double)sz / 1024.0);
-    else
-        swprintf_s(out, cch, L"%llu B", (unsigned long long)sz);
-}
-
-static void avFillList(struct AvState* st) {
-    for (int i = 0; i < st->count; i++) {
-        wchar_t sz[32] = {0};
-        if (!st->items[i].isDir) avFormatSize(st->items[i].size, sz, 32);
-
-        LVITEMW it;
-        memset(&it, 0, sizeof(it));
-        it.mask = LVIF_TEXT;
-        it.iItem = i;
-        it.pszText = st->items[i].path;
-        ListView_InsertItem(st->hList, &it);
-        ListView_SetItemText(st->hList, i, 1, sz);
-        ListView_SetItemText(st->hList, i, 2, st->items[i].time);
-    }
-}
-
-// 拼 @listfile：勾选的（没勾就用高亮的）条目逐行写 UTF-8
-static bool avBuildListFile(struct AvState* st, const wchar_t* listFile, int* outCount) {
-    *outCount = 0;
-    HANDLE h = CreateFileW(listFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-
-    // 只要列表里存在勾选项，就严格按勾选来；一项没勾才退回按高亮行
-    bool anyChecked = false;
-    for (int i = 0; i < st->count; i++) {
-        if (ListView_GetCheckState(st->hList, i) != 0) { anyChecked = true; break; }
-    }
-
-    for (int i = 0; i < st->count; i++) {
-        bool picked = anyChecked
-            ? (ListView_GetCheckState(st->hList, i) != 0)
-            : (ListView_GetItemState(st->hList, i, LVIS_SELECTED) == LVIS_SELECTED);
-        if (!picked) continue;
-
-        int need = WideCharToMultiByte(CP_UTF8, 0, st->items[i].path, -1, NULL, 0, NULL, NULL);
-        if (need <= 1) continue;
-        char* mb = (char*)calloc((size_t)need, 1);
-        if (!mb) continue;
-        WideCharToMultiByte(CP_UTF8, 0, st->items[i].path, -1, mb, need, NULL, NULL);
-        DWORD wrote = 0;
-        WriteFile(h, mb, (DWORD)strlen(mb), &wrote, NULL);
-        WriteFile(h, "\r\n", 2, &wrote, NULL);
-        free(mb);
-        (*outCount)++;
-    }
-    CloseHandle(h);
-    return (*outCount) > 0;
-}
-
 static DWORD WINAPI avExtractThread(LPVOID param) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     struct AvJob* j = (struct AvJob*)param;
@@ -274,8 +196,12 @@ static DWORD WINAPI avExtractThread(LPVOID param) {
                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
     wchar_t cmdLine[MAX_PATH * 5] = {0};
-    swprintf_s(cmdLine, _countof(cmdLine), L"\"%ls\" x -y -scsUTF-8 -o\"%ls\" \"%ls\" @\"%ls\"",
-               j->exe7z, j->outDir, j->archive, j->listFile);
+    if (j->listFile[0])
+        swprintf_s(cmdLine, _countof(cmdLine), L"\"%ls\" x -y -scsUTF-8 -o\"%ls\" \"%ls\" @\"%ls\"",
+                   j->exe7z, j->outDir, j->archive, j->listFile);
+    else
+        swprintf_s(cmdLine, _countof(cmdLine), L"\"%ls\" x -y -scsUTF-8 -o\"%ls\" \"%ls\"",
+                   j->exe7z, j->outDir, j->archive);
 
     STARTUPINFOW si = {0};
     si.cb = sizeof(si);
@@ -306,7 +232,7 @@ static DWORD WINAPI avExtractThread(LPVOID param) {
     if (hNul != INVALID_HANDLE_VALUE) CloseHandle(hNul);
 
     DeleteFileW(logFile);
-    DeleteFileW(j->listFile);
+    if (j->listFile[0]) DeleteFileW(j->listFile);
     HWND notify = j->notify;
     free(j);
 
@@ -314,258 +240,333 @@ static DWORD WINAPI avExtractThread(LPVOID param) {
     return 0;
 }
 
-static void avSetBusy(struct AvState* st, bool busy) {
-    st->busy = busy;
-    EnableWindow(st->hBtnSel, !busy);
-    EnableWindow(st->hBtnAll, !busy);
-    EnableWindow(st->hBtnClose, !busy);
-    if (!busy) SetWindowTextW(st->hwnd, lc_str.archive_title);
+
+// ============ 虚拟目录式进包浏览 ============
+// 包当目录逛：列表数据来自一次 7z l 全量缓存，子项按当前虚拟子目录过滤现造。
+// 节点的 isArch 置位后，buildChildNodes 自动转到 avBuildChildren，
+// 上层导航/列表代码不用知道自己在包里。
+
+static struct AvItem* g_cache = NULL;
+static int g_cacheCount = 0;
+static wchar_t g_cacheZip[MAX_PATH] = {0};
+
+bool avIsVirtual(const struct FileNode* node) {
+    return node && node->isArch;
 }
 
-static void avStartExtract(struct AvState* st) {
-    if (st->busy) return;
+// 与 content_view.c 的 isArchiveExt 同一份后缀表，改动要一起改
+bool avIsArchiveExt(const wchar_t* path) {
+    if (!path) return false;
+    static const wchar_t* exts[] = {
+        L"zip", L"7z", L"rar", L"tar", L"gz", L"bz2", L"xz", L"zst",
+        L"tgz", L"tbz2", L"txz", L"iso", L"cab", L"lzh", L"arj", NULL
+    };
+    const wchar_t* dot = wcsrchr(path, L'.');
+    if (!dot) return false;
+    for (int i = 0; exts[i]; i++) {
+        if (_wcsicmp(dot + 1, exts[i]) == 0) return true;
+    }
+    return false;
+}
+
+// 7z 的 Modified 形如 "2024-01-02 03:04:05"，解析失败就留空时间
+static void avParseTime(const wchar_t* t, FILETIME* out) {
+    memset(out, 0, sizeof(FILETIME));
+    if (!t || !t[0]) return;
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
+    if (swscanf(t, L"%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return;
+    SYSTEMTIME st = {0};
+    st.wYear = (WORD)y; st.wMonth = (WORD)mo; st.wDay = (WORD)d;
+    st.wHour = (WORD)h; st.wMinute = (WORD)mi; st.wSecond = (WORD)se;
+    SystemTimeToFileTime(&st, out);
+}
+
+// 包根的 name 就是包全路径，往上走到头就是
+static struct FileNode* avRootOf(struct FileNode* n) {
+    while (n && n->parent) n = n->parent;
+    return n;
+}
+
+// 节点在包内的相对路径（不含包根），包根自身返回空串
+static void avRelPath(struct FileNode* n, wchar_t* out, int cch) {
+    out[0] = L'\0';
+    struct FileNode* root = avRootOf(n);
+    if (!root || n == root) return;
+    const int MAXD = 32;
+    struct FileNode* segs[MAXD];
+    int depth = 0;
+    for (struct FileNode* cur = n; cur && cur != root && depth < MAXD; cur = cur->parent)
+        segs[depth++] = cur;
+    for (int i = depth - 1; i >= 0; i--) {
+        if (out[0]) wcsncat_s(out, cch, L"\\", _TRUNCATE);
+        wcsncat_s(out, cch, segs[i]->name, _TRUNCATE);
+    }
+}
+
+// 列表缓存：同一个包只跑一次 7z l
+static bool avLoadCache(const wchar_t* zip) {
+    if (g_cache && _wcsicmp(g_cacheZip, zip) == 0) return true;
+    wchar_t exe7z[MAX_PATH] = {0};
+    if (!avFind7z(exe7z)) return false;
+
     wchar_t listFile[MAX_PATH] = {0};
-    avMakeTempFile(listFile, L"lst");
-    int picked = 0;
-    if (!avBuildListFile(st, listFile, &picked)) {
-        DeleteFileW(listFile);
-        MessageBoxW(st->hwnd, lc_str.archive_nothing_selected, lc_str.archive_title,
-                    MB_OK | MB_ICONINFORMATION);
+    avMakeTempFile(listFile, L"txt");
+    // -sccUTF-8 有的老版本不认，失败就去掉重试，按本地代码页解
+    int rc = avRunCapture(exe7z, zip, L"l -ba -slt", listFile, true);
+    bool utf8 = true;
+    if (rc != 0) {
+        utf8 = false;
+        rc = avRunCapture(exe7z, zip, L"l -ba -slt", listFile, false);
+    }
+    if (rc != 0) { DeleteFileW(listFile); return false; }
+
+    wchar_t* text = avReadFileAsWide(listFile, utf8);
+    DeleteFileW(listFile);
+    if (!text) return false;
+
+    free(g_cache);
+    g_cache = NULL;
+    g_cacheCount = avParseSlt(text, &g_cache);
+    free(text);
+    wcscpy_s(g_cacheZip, MAX_PATH, zip);
+    return g_cacheCount > 0;
+}
+
+bool avBuildChildren(struct FileNode* parent) {
+    if (!parent || !parent->isArch) return false;
+    freeChildNodes(parent);
+    struct FileNode* root = avRootOf(parent);
+    if (!root || !avLoadCache(root->name)) return false;
+
+    wchar_t sub[MAX_PATH] = {0};
+    avRelPath(parent, sub, MAX_PATH);
+    size_t subLen = wcslen(sub);
+
+    for (int i = 0; i < g_cacheCount; i++) {
+        // 路径分隔符归一成反斜杠
+        wchar_t ep[MAX_PATH] = {0};
+        wcsncpy_s(ep, MAX_PATH, g_cache[i].path, _TRUNCATE);
+        for (wchar_t* q = ep; *q; q++) if (*q == L'/') *q = L'\\';
+
+        const wchar_t* rest = ep;
+        if (subLen > 0) {
+            if (_wcsnicmp(ep, sub, subLen) != 0 || ep[subLen] != L'\\') continue;
+            rest = ep + subLen + 1;
+        }
+        if (!rest[0]) continue;   // 目录自身的条目
+
+        const wchar_t* sep = wcschr(rest, L'\\');
+        if (sep) {
+            // 中间层目录：同名只建一次
+            wchar_t dirName[MAX_PATH] = {0};
+            size_t nlen = (size_t)(sep - rest);
+            if (nlen >= MAX_PATH) nlen = MAX_PATH - 1;
+            wmemcpy(dirName, rest, nlen);
+            struct FileNode* c = parent->children;
+            while (c) {
+                if (c->type == TYPE_DIR && _wcsicmp(c->name, dirName) == 0) break;
+                c = c->sibling;
+            }
+            if (!c) makeVirtualNode(dirName, TYPE_DIR, parent, 0, NULL);
+        } else {
+            FILETIME ft;
+            avParseTime(g_cache[i].time, &ft);
+            makeVirtualNode(rest, g_cache[i].isDir ? TYPE_DIR : TYPE_FILE,
+                            parent, g_cache[i].size, &ft);
+        }
+    }
+    return true;
+}
+
+void avBrowseArchive(const wchar_t* zipPath) {
+    if (!zipPath || !zipPath[0]) return;
+    if (!avLoadCache(zipPath)) {
+        wchar_t exe7z[MAX_PATH] = {0};
+        if (!avFind7z(exe7z))
+            MessageBoxW(hwndMain, lc_str.err_7z_missing, lc_str.archive_title, MB_OK | MB_ICONERROR);
+        else
+            MessageBoxW(hwndMain, lc_str.archive_read_failed, lc_str.archive_title, MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    struct FileNode* root = makeVirtualNode(zipPath, TYPE_DIR, NULL, 0, NULL);
+    setCurrPathFileNode(root);   // 只留副本，临时根用完就拆
+    freeChildNodes(root);
+    free(root->name);
+    free(root);
+    navigateRefresh();
+}
+
+// 通知窗口：提取在工作线程跑，完成后往这里投结果
+static HWND g_notify = NULL;
+
+static LRESULT CALLBACK avNotifyProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == AV_MSG_EXTRACT_DONE) {
+        MessageBoxW(hwndMain,
+                    wParam ? lc_str.archive_extract_done : lc_str.archive_read_failed,
+                    lc_str.archive_title, MB_OK | (wParam ? MB_ICONINFORMATION : MB_ICONWARNING));
+        navigateRefresh();
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static HWND avNotifyWindow(void) {
+    if (g_notify && IsWindow(g_notify)) return g_notify;
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSEXW wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = avNotifyProc;
+        wc.hInstance = globalHInstance;
+        wc.lpszClassName = L"WFM_AV_NOTIFY";
+        if (!RegisterClassExW(&wc)) return NULL;
+        registered = true;
+    }
+    g_notify = CreateWindowExW(0, L"WFM_AV_NOTIFY", L"", WS_OVERLAPPED,
+                               0, 0, 0, 0, HWND_MESSAGE, NULL, globalHInstance, NULL);
+    return g_notify;
+}
+
+// 把选中条目展开成包内条目路径写进 @listfile；目录展开整棵子树
+static bool avWriteListFile(struct FileNode** nodes, int count, const wchar_t* listFile) {
+    HANDLE h = CreateFileW(listFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    int written = 0;
+
+    for (int i = 0; i < count; i++) {
+        wchar_t rel[MAX_PATH] = {0};
+        avRelPath(nodes[i], rel, MAX_PATH);
+        if (!rel[0]) continue;
+
+        if (nodes[i]->type == TYPE_DIR) {
+            // 子树：从缓存里挑同前缀的条目
+            wchar_t prefix[MAX_PATH + 2] = {0};
+            swprintf_s(prefix, MAX_PATH + 2, L"%ls\\", rel);
+            size_t plen = wcslen(prefix);
+            for (int k = 0; k < g_cacheCount; k++) {
+                wchar_t ep[MAX_PATH] = {0};
+                wcsncpy_s(ep, MAX_PATH, g_cache[k].path, _TRUNCATE);
+                for (wchar_t* q = ep; *q; q++) if (*q == L'/') *q = L'\\';
+                if (_wcsnicmp(ep, prefix, plen) != 0) continue;
+                int need = WideCharToMultiByte(CP_UTF8, 0, ep, -1, NULL, 0, NULL, NULL);
+                if (need <= 1) continue;
+                char* mb = (char*)calloc((size_t)need, 1);
+                if (!mb) continue;
+                WideCharToMultiByte(CP_UTF8, 0, ep, -1, mb, need, NULL, NULL);
+                DWORD wrote = 0;
+                WriteFile(h, mb, (DWORD)strlen(mb), &wrote, NULL);
+                WriteFile(h, "\r\n", 2, &wrote, NULL);
+                free(mb);
+                written++;
+            }
+        } else {
+            int need = WideCharToMultiByte(CP_UTF8, 0, rel, -1, NULL, 0, NULL, NULL);
+            if (need <= 1) continue;
+            char* mb = (char*)calloc((size_t)need, 1);
+            if (!mb) continue;
+            WideCharToMultiByte(CP_UTF8, 0, rel, -1, mb, need, NULL, NULL);
+            DWORD wrote = 0;
+            WriteFile(h, mb, (DWORD)strlen(mb), &wrote, NULL);
+            WriteFile(h, "\r\n", 2, &wrote, NULL);
+            free(mb);
+            written++;
+        }
+    }
+    CloseHandle(h);
+    return written > 0;
+}
+
+void avExtractNodes(struct FileNode** nodes, int count) {
+    struct FileNode* base = (count > 0 && nodes && nodes[0]) ? nodes[0] : currPathFileNode;
+    struct FileNode* root = avRootOf(base);
+    if (!root || !root->isArch) return;
+
+    wchar_t zip[MAX_PATH] = {0};
+    wcscpy_s(zip, MAX_PATH, root->name);
+    wchar_t outDir[MAX_PATH] = {0};
+    wcscpy_s(outDir, MAX_PATH, zip);
+    wchar_t* slash = wcsrchr(outDir, L'\\');
+    if (slash) *slash = L'\0'; else wcscpy_s(outDir, MAX_PATH, L"C:\\");
+
+    wchar_t exe7z[MAX_PATH] = {0};
+    if (!avFind7z(exe7z)) {
+        MessageBoxW(hwndMain, lc_str.err_7z_missing, lc_str.archive_title, MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    wchar_t listFile[MAX_PATH] = {0};
+    if (count > 0) {
+        avMakeTempFile(listFile, L"lst");
+        if (!avWriteListFile(nodes, count, listFile)) {
+            DeleteFileW(listFile);
+            MessageBoxW(hwndMain, lc_str.archive_nothing_selected, lc_str.archive_title,
+                        MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+    }
+
+    HWND notify = avNotifyWindow();
+    if (!notify) {
+        if (listFile[0]) DeleteFileW(listFile);
         return;
     }
     struct AvJob* j = (struct AvJob*)calloc(1, sizeof(struct AvJob));
-    if (!j) { DeleteFileW(listFile); return; }
-    wcscpy_s(j->exe7z, MAX_PATH, st->exe7z);
-    wcscpy_s(j->archive, MAX_PATH, st->archive);
-    wcscpy_s(j->outDir, MAX_PATH, st->outDir);
+    if (!j) {
+        if (listFile[0]) DeleteFileW(listFile);
+        return;
+    }
+    wcscpy_s(j->exe7z, MAX_PATH, exe7z);
+    wcscpy_s(j->archive, MAX_PATH, zip);
+    wcscpy_s(j->outDir, MAX_PATH, outDir);
     wcscpy_s(j->listFile, MAX_PATH, listFile);
-    j->notify = st->hwnd;
-
-    avSetBusy(st, true);
-    wchar_t t[MAX_PATH * 2] = {0};
-    swprintf_s(t, _countof(t), L"%ls - %ls", lc_str.archive_title, lc_str.archive_extracting);
-    SetWindowTextW(st->hwnd, t);
+    j->notify = notify;
 
     HANDLE h = CreateThread(NULL, 0, avExtractThread, j, 0, NULL);
     if (h) CloseHandle(h);
     else {
         free(j);
-        DeleteFileW(listFile);
-        avSetBusy(st, false);
+        if (listFile[0]) DeleteFileW(listFile);
     }
 }
 
-static void avLayout(struct AvState* st) {
-    RECT rc;
-    GetClientRect(st->hwnd, &rc);
-    int w = rc.right, h = rc.bottom;
-    int bh = 30, pad = 8;
-    int listH = h - pad * 3 - bh;
-    if (listH < 60) listH = 60;
-    SetWindowPos(st->hList, NULL, pad, pad, w - pad * 2, listH, SWP_NOZORDER);
+void avExtractAndOpen(struct FileNode* node) {
+    if (!node || !node->isArch || node->type != TYPE_FILE) return;
+    struct FileNode* root = avRootOf(node);
+    if (!root) return;
 
-    int bw = 116;
-    int x = w - pad - bw;
-    SetWindowPos(st->hBtnClose, NULL, x, h - pad - bh + 2, bw, bh - 4, SWP_NOZORDER);
-    x -= bw + 8;
-    SetWindowPos(st->hBtnAll, NULL, x, h - pad - bh + 2, bw, bh - 4, SWP_NOZORDER);
-    x -= bw + 8;
-    SetWindowPos(st->hBtnSel, NULL, x, h - pad - bh + 2, bw, bh - 4, SWP_NOZORDER);
-}
+    wchar_t zip[MAX_PATH] = {0};
+    wcscpy_s(zip, MAX_PATH, root->name);
+    wchar_t outDir[MAX_PATH] = {0};
+    wcscpy_s(outDir, MAX_PATH, zip);
+    wchar_t* slash = wcsrchr(outDir, L'\\');
+    if (slash) *slash = L'\0'; else wcscpy_s(outDir, MAX_PATH, L"C:\\");
 
-static LRESULT CALLBACK AvWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    struct AvState* st = g_av;
-    switch (msg) {
-        case WM_CREATE: {
-            st->hwnd = hwnd;
-            st->hList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, NULL,
-                WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS,
-                0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)AV_ID_LIST, globalHInstance, NULL);
-            ListView_SetExtendedListViewStyle(st->hList,
-                LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-            SendMessageW(st->hList, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
-
-            LVCOLUMNW col;
-            memset(&col, 0, sizeof(col));
-            col.mask = LVCF_TEXT | LVCF_WIDTH;
-            col.pszText = lc_str.name; col.cx = 320;
-            ListView_InsertColumn(st->hList, 0, &col);
-            col.pszText = lc_str.size; col.cx = 96;
-            ListView_InsertColumn(st->hList, 1, &col);
-            col.pszText = lc_str.date; col.cx = 136;
-            ListView_InsertColumn(st->hList, 2, &col);
-
-            st->hBtnSel = CreateWindowW(L"BUTTON", lc_str.archive_extract_sel,
-                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd,
-                (HMENU)(INT_PTR)AV_ID_EXTRACT_SEL, globalHInstance, NULL);
-            st->hBtnAll = CreateWindowW(L"BUTTON", lc_str.archive_extract_all,
-                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd,
-                (HMENU)(INT_PTR)AV_ID_EXTRACT_ALL, globalHInstance, NULL);
-            st->hBtnClose = CreateWindowW(L"BUTTON", lc_str.cancel,
-                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd,
-                (HMENU)(INT_PTR)AV_ID_CLOSE, globalHInstance, NULL);
-            avFillList(st);
-            avLayout(st);
-            break;
-        }
-        case WM_SIZE:
-            if (st && st->hList) avLayout(st);
-            break;
-        case WM_COMMAND: {
-            int id = LOWORD(wParam);
-            if (id == AV_ID_EXTRACT_SEL) {
-                avStartExtract(st);
-            } else if (id == AV_ID_EXTRACT_ALL) {
-                for (int i = 0; i < st->count; i++) ListView_SetCheckState(st->hList, i, TRUE);
-                avStartExtract(st);
-            } else if (id == AV_ID_CLOSE) {
-                if (st->busy) {
-                    MessageBoxW(hwnd, lc_str.archive_extracting, lc_str.archive_title,
-                                MB_OK | MB_ICONINFORMATION);
-                    break;
-                }
-                DestroyWindow(hwnd);
-            }
-            break;
-        }
-        case AV_MSG_EXTRACT_DONE: {
-            if (!st) break;
-            avSetBusy(st, false);
-            MessageBoxW(hwnd, wParam ? lc_str.archive_extract_done : lc_str.archive_read_failed,
-                        lc_str.archive_title, MB_OK | (wParam ? MB_ICONINFORMATION : MB_ICONWARNING));
-            if (IsWindow(hwnd)) DestroyWindow(hwnd);
-            break;
-        }
-        case WM_CLOSE:
-            if (st && st->busy) {
-                MessageBoxW(hwnd, lc_str.archive_extracting, lc_str.archive_title,
-                            MB_OK | MB_ICONINFORMATION);
-                break;
-            }
-            DestroyWindow(hwnd);
-            break;
-        case WM_DESTROY:
-            if (hwndMain) EnableWindow(hwndMain, TRUE);
-            break;
-    }
-    return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-static bool avRegisterWindowClass(void) {
-    static bool done = false;
-    if (done) return true;
-    WNDCLASSEXW wc;
-    memset(&wc, 0, sizeof(wc));
-    wc.cbSize = sizeof(wc);
-    wc.lpfnWndProc = AvWndProc;
-    wc.hInstance = globalHInstance;
-    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
-    wc.lpszClassName = L"WFM_ARCHIVE_VIEW";
-    wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
-    if (!RegisterClassExW(&wc)) return false;
-    done = true;
-    return true;
-}
-
-void showArchiveContents(HWND parent, const wchar_t* archivePath, const wchar_t* outDir) {
-    if (!archivePath || !archivePath[0]) return;
-    if (!avRegisterWindowClass()) return;
+    wchar_t rel[MAX_PATH] = {0};
+    avRelPath(node, rel, MAX_PATH);
+    if (!rel[0]) return;
 
     wchar_t exe7z[MAX_PATH] = {0};
     if (!avFind7z(exe7z)) {
-        MessageBoxW(parent, lc_str.err_7z_missing, lc_str.archive_title, MB_OK | MB_ICONERROR);
+        MessageBoxW(hwndMain, lc_str.err_7z_missing, lc_str.archive_title, MB_OK | MB_ICONERROR);
         return;
     }
 
-    // 先出列表。-sccUTF-8 有的老版本不认，失败就去掉重试，按本地代码页解
+    // 同步提取单个小文件，提到包所在目录再打开
+    wchar_t args[MAX_PATH * 3] = {0};
+    swprintf_s(args, MAX_PATH * 3, L"x -y -o\"%ls\" -i!\"%ls\"", outDir, rel);
     wchar_t listFile[MAX_PATH] = {0};
-    avMakeTempFile(listFile, L"txt");
-    int rc = avRunCapture(exe7z, archivePath, L"l -ba -slt", listFile, true);
-    bool utf8 = true;
-    if (rc != 0) {
-        utf8 = false;
-        rc = avRunCapture(exe7z, archivePath, L"l -ba -slt", listFile, false);
-    }
-    if (rc != 0) {
-        DeleteFileW(listFile);
-        MessageBoxW(parent, lc_str.archive_read_failed, lc_str.archive_title, MB_OK | MB_ICONWARNING);
-        return;
-    }
-
-    wchar_t* text = avReadFileAsWide(listFile, utf8);
+    avMakeTempFile(listFile, L"log");
+    int rc = avRunCapture(exe7z, zip, args, listFile, true);
     DeleteFileW(listFile);
-    if (!text) {
-        MessageBoxW(parent, lc_str.archive_read_failed, lc_str.archive_title, MB_OK | MB_ICONWARNING);
+    if (rc != 0) {
+        MessageBoxW(hwndMain, lc_str.archive_read_failed, lc_str.archive_title, MB_OK | MB_ICONWARNING);
         return;
     }
 
-    struct AvItem* items = NULL;
-    int count = avParseSlt(text, &items);
-    free(text);
-    bool truncated = (count >= AV_MAX_ITEMS);
-    if (count <= 0) {
-        free(items);
-        MessageBoxW(parent, lc_str.archive_read_failed, lc_str.archive_title, MB_OK | MB_ICONWARNING);
-        return;
-    }
-
-    struct AvState st;
-    memset(&st, 0, sizeof(st));
-    wcscpy_s(st.archive, MAX_PATH, archivePath);
-    wcscpy_s(st.exe7z, MAX_PATH, exe7z);
-    if (outDir && outDir[0]) {
-        wcscpy_s(st.outDir, MAX_PATH, outDir);
-    } else {
-        wcscpy_s(st.outDir, MAX_PATH, archivePath);
-        wchar_t* slash = wcsrchr(st.outDir, L'\\');
-        if (slash) *slash = L'\0';
-    }
-    st.items = items;
-    st.count = count;
-
-    int sw = GetSystemMetrics(SM_CXSCREEN);
-    int sh = GetSystemMetrics(SM_CYSCREEN);
-    int w = sw > 900 ? 720 : sw - 60;
-    if (w < 420) w = 420;
-    int h = sh > 900 ? 560 : sh - 120;
-    if (h < 320) h = 320;
-
-    RECT pr;
-    if (parent && IsWindow(parent)) GetWindowRect(parent, &pr);
-    else { pr.left = 0; pr.top = 0; pr.right = sw; pr.bottom = sh; }
-    int x = pr.left + ((pr.right - pr.left) - w) / 2;
-    int y = pr.top + ((pr.bottom - pr.top) - h) / 2;
-
-    if (truncated) {
-        MessageBoxW(parent, lc_str.archive_truncated, lc_str.archive_title,
-                    MB_OK | MB_ICONINFORMATION);
-    }
-
-    g_av = &st;
-    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
-        L"WFM_ARCHIVE_VIEW", lc_str.archive_title,
-        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME,
-        x, y, w, h, parent, NULL, globalHInstance, NULL);
-    if (!hwnd) { g_av = NULL; free(items); return; }
-
-    if (parent) EnableWindow(parent, FALSE);
-    ShowWindow(hwnd, SW_SHOW);
-    UpdateWindow(hwnd);
-
-    MSG msg;
-    while (IsWindow(hwnd) && GetMessageW(&msg, NULL, 0, 0)) {
-        if (!IsDialogMessageW(hwnd, &msg)) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
-
-    g_av = NULL;
-    free(items);
-    if (parent) {
-        EnableWindow(parent, TRUE);
-        SetForegroundWindow(parent);
-    }
-    navigateRefresh();
+    wchar_t out[MAX_PATH * 2] = {0};
+    swprintf_s(out, MAX_PATH * 2, L"%ls\\%ls", outDir, rel);
+    ShellExecuteW(hwndMain, L"open", out, NULL, outDir, SW_SHOW);
 }

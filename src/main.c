@@ -16,6 +16,7 @@
  *   - 全局控件引用（hwndMain/hwndNavbar/hwndToolbar/hwndTreeview/hwndSizebar/hwndStatusbar）
  */
 #include "main.h"
+#include "archive_view.h"
 #include <olectl.h>   // OleLoadPicturePath for image preview
 #include <ocidl.h>    // IPicture interface
 
@@ -1444,13 +1445,16 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 void navigateToFileNode(struct FileNode* node) {
     if (node) {
         wchar_t p[MAX_PATH]={0}; getFileNodePath(node,p);
-        navPushHistory(p); recentAdd(p);
+        // 包内虚拟路径不进历史和标签，回退时解析不了反而卡住
+        if (!node->isArch) { navPushHistory(p); recentAdd(p); }
         clearAddrButtons();
         clearContentView();
         setCurrPathFileNode(node);
         navigateRefresh();
-        tabsSyncCurrent(p);
-        cvSyncOtherPane(node->name);
+        if (!node->isArch) {
+            tabsSyncCurrent(p);
+            cvSyncOtherPane(node->name);
+        }
     }
 }
 
@@ -1480,14 +1484,26 @@ void navigateToPath(wchar_t* path) {
 }
 
 void navigateUp() {
+    // 包根再向上就退出浏览，回压缩包所在的目录
+    if (currPathFileNode && currPathFileNode->isArch && !currPathFileNode->parent) {
+        wchar_t dir[MAX_PATH] = {0};
+        wcscpy_s(dir, MAX_PATH, currPathFileNode->name);
+        wchar_t* slash = wcsrchr(dir, L'\\');
+        if (slash) *slash = L'\0';
+        else wcscpy_s(dir, MAX_PATH, L"C:\\");
+        navigateToPath(dir);
+        return;
+    }
     if (currPathFileNode->parent) {
         clearAddrButtons();
         clearContentView();
         setCurrPathFileNode(currPathFileNode->parent);
         navigateRefresh();
-        wchar_t p[MAX_PATH]={0};
-        getFileNodePath(currPathFileNode, p);
-        tabsSyncCurrent(p);
+        if (!currPathFileNode->isArch) {
+            wchar_t p[MAX_PATH]={0};
+            getFileNodePath(currPathFileNode, p);
+            tabsSyncCurrent(p);
+        }
     }
 }
 
@@ -1501,11 +1517,22 @@ void navigateRefresh() {
 }
 
 void openFileNode(struct FileNode* node) {
+    if (node->isArch) {
+        // 包内：目录往下钻，文件提出来再打开
+        if (node->type == TYPE_FILE) avExtractAndOpen(node);
+        else navigateToFileNode(node);
+        return;
+    }
     if (node->type == TYPE_FILE) {
         wchar_t path[MAX_PATH] = {0};
         wchar_t parentPath[MAX_PATH] = {0};
         getFileNodePath(node, path);
         getFileNodePath(node->parent, parentPath);
+        // 压缩包当目录逛，不走系统关联
+        if (avIsArchiveExt(path)) {
+            avBrowseArchive(path);
+            return;
+        }
         ShellExecute(hwndMain, L"open", path, NULL, parentPath, SW_SHOW);
     }
     else navigateToFileNode(node);

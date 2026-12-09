@@ -1,4 +1,5 @@
 #include "main.h"
+#include "archive_view.h"
 
 struct FileNode* treeFileNode = NULL;
 struct FileNode* currPathFileNode = NULL;
@@ -19,6 +20,7 @@ static struct FileNode* allocFileNode(wchar_t* name, enum FileType type) {
     node->sibling = NULL;
     node->children = NULL;
     node->hasChildDirs = false;
+    node->isArch = false;
     node->size = 0;
     memset(&node->modifiedTime, 0, sizeof(FILETIME));
     return node;
@@ -49,6 +51,8 @@ void freeChildNodes(struct FileNode* parent) {
 }
 
 void buildChildNodes(struct FileNode* parent, bool onlyDirs) {
+    // 包内虚拟目录没有真实路径，子项从 7z 列表现造
+    if (parent->isArch) { avBuildChildren(parent); return; }
     freeChildNodes(parent);
     
     struct FileNode* firstChild = NULL;
@@ -203,6 +207,7 @@ struct FileNode* copyPathChain(struct FileNode* node) {
         wchar_t* name = wcsdup(nodes[i]->name);
         struct FileNode* newNode = allocFileNode(name, nodes[i]->type);
         newNode->parent = currNode;
+        newNode->isArch = nodes[i]->isArch;
         currNode = newNode;
     }
 
@@ -302,4 +307,18 @@ int getFileNodePath(struct FileNode* node, wchar_t* path) {
     }
 
     return count;
+}
+struct FileNode* makeVirtualNode(const wchar_t* name, enum FileType type, struct FileNode* parent,
+                                 uint64_t size, const FILETIME* mtime) {
+    struct FileNode* node = allocFileNode(wcsdup(name), type);
+    node->isArch = parent ? parent->isArch : true;
+    node->parent = parent;
+    node->size = size;
+    if (mtime) memcpy(&node->modifiedTime, mtime, sizeof(FILETIME));
+    if (parent) {
+        struct FileNode** pp = &parent->children;
+        while (*pp) pp = &(*pp)->sibling;
+        *pp = node;
+    }
+    return node;
 }

@@ -196,6 +196,8 @@ static inline void loadStrings_zh() {
     lc_str.archive_extract_done = L"提取完成";
     lc_str.archive_read_failed = L"读不出压缩包内容，先检查 7-Zip 能不能用";
     lc_str.archive_truncated = L"条目太多，只列出了一部分，剩下的没显示";
+    lc_str.archive_extract_here = L"提取到压缩包所在目录";
+    lc_str.archive_readonly = L"压缩包内只读，改文件的操作这里不支持";
     lc_str.batch_rename_partial = L"有名字没改成，多半是目标名字已经存在";
     lc_str.archive_nothing_selected = L"没有勾选任何条目";
     lc_str.msg_delete_crossvol = L"部分文件不在系统盘，将直接删除，不经过回收站";

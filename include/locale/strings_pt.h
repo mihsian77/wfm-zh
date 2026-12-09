@@ -198,6 +198,8 @@ static inline void loadStrings_pt() {
     lc_str.archive_extract_done = L"Extração concluída";
     lc_str.archive_read_failed = L"Não foi possível ler o arquivo. Verifique se o 7-Zip está disponível.";
     lc_str.archive_truncated = L"Entradas demais. Apenas parte da lista é exibida.";
+    lc_str.archive_extract_here = L"Extrair aqui (ao lado do pacote)";
+    lc_str.archive_readonly = L"Dentro do pacote tudo é somente leitura.";
     lc_str.batch_rename_partial = L"Alguns nomes não foram alterados, provavelmente os nomes de destino já existem.";
     lc_str.archive_nothing_selected = L"Nenhum item marcado";
     lc_str.msg_delete_crossvol = L"Alguns arquivos não estão na unidade do sistema. Serão excluídos permanentemente.";

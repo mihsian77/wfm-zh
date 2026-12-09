@@ -198,6 +198,8 @@ static inline void loadStrings_ru() {
     lc_str.archive_extract_done = L"Извлечение завершено";
     lc_str.archive_read_failed = L"Не удалось прочитать архив. Проверьте, доступен ли 7-Zip.";
     lc_str.archive_truncated = L"Слишком много элементов. Показана только часть списка.";
+    lc_str.archive_extract_here = L"Извлечь сюда (рядом с архивом)";
+    lc_str.archive_readonly = L"Внутри архива всё только для чтения.";
     lc_str.batch_rename_partial = L"Часть имён не изменена: скорее всего, такие имена уже есть.";
     lc_str.archive_nothing_selected = L"Ничего не отмечено";
     lc_str.msg_delete_crossvol = L"Часть файлов не на системном диске. Они будут удалены безвозвратно.";

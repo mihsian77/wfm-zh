@@ -351,6 +351,8 @@ struct LC_STR {
     wchar_t* archive_read_failed;
     wchar_t* archive_nothing_selected;
     wchar_t* archive_truncated;
+    wchar_t* archive_extract_here;
+    wchar_t* archive_readonly;
     wchar_t* batch_rename_partial;
     wchar_t* msg_delete_crossvol;
 };

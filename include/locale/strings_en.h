@@ -198,6 +198,8 @@ static inline void loadStrings_en() {
     lc_str.archive_extract_done = L"Extraction finished";
     lc_str.archive_read_failed = L"Could not read the archive. Check that 7-Zip is available.";
     lc_str.archive_truncated = L"Too many entries. Only part of the list is shown.";
+    lc_str.archive_extract_here = L"Extract here (next to the archive)";
+    lc_str.archive_readonly = L"Inside an archive everything is read-only.";
     lc_str.batch_rename_partial = L"Some names were left unchanged, most likely the target names already exist.";
     lc_str.archive_nothing_selected = L"Nothing is checked";
     lc_str.msg_delete_crossvol = L"Some files are not on the system drive. They will be deleted permanently.";
