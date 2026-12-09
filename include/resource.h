@@ -345,9 +345,7 @@ struct LC_STR {
     wchar_t* trash_empty_failed;
     wchar_t* archive_view;
     wchar_t* archive_title;
-    wchar_t* archive_extract_sel;
     wchar_t* archive_extract_all;
-    wchar_t* archive_extracting;
     wchar_t* archive_extract_done;
     wchar_t* archive_read_failed;
     wchar_t* archive_nothing_selected;

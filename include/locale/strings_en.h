@@ -192,9 +192,7 @@ static inline void loadStrings_en() {
     lc_str.trash_empty_failed = L"Some items could not be deleted. The recovery index was kept, so the rest can still be restored.";
     lc_str.archive_view = L"View contents";
     lc_str.archive_title = L"Archive contents";
-    lc_str.archive_extract_sel = L"Extract selected";
     lc_str.archive_extract_all = L"Extract all";
-    lc_str.archive_extracting = L"Extracting…";
     lc_str.archive_extract_done = L"Extraction finished";
     lc_str.archive_read_failed = L"Could not read the archive. Check that 7-Zip is available.";
     lc_str.archive_truncated = L"Too many entries. Only part of the list is shown.";

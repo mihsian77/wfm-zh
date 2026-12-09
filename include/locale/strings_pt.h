@@ -192,9 +192,7 @@ static inline void loadStrings_pt() {
     lc_str.trash_empty_failed = L"Alguns itens não puderam ser excluídos. O índice foi mantido para poder restaurá-los depois.";
     lc_str.archive_view = L"Ver conteúdo";
     lc_str.archive_title = L"Conteúdo do arquivo";
-    lc_str.archive_extract_sel = L"Extrair selecionados";
     lc_str.archive_extract_all = L"Extrair tudo";
-    lc_str.archive_extracting = L"Extraindo…";
     lc_str.archive_extract_done = L"Extração concluída";
     lc_str.archive_read_failed = L"Não foi possível ler o arquivo. Verifique se o 7-Zip está disponível.";
     lc_str.archive_truncated = L"Entradas demais. Apenas parte da lista é exibida.";
