@@ -2017,7 +2017,8 @@ static void createContextMenu(enum ContextMenuType type) {
             addContextMenuItem(hMenu, id++, &cmiArchExtractAll, true);
             if (type == MENU_SINGLE) addContextMenuItem(hMenu, id++, &cmiCopyPath, true);
         }
-        return;
+        // 菜单建完直接往下走弹出，提前 return 会跳过 TrackPopupMenu，菜单根本弹不出来
+        goto show_menu;
     }
 
     if (type == MENU_SINGLE || type == MENU_MULTIPLE) {
@@ -2169,6 +2170,7 @@ static void createContextMenu(enum ContextMenuType type) {
     }
 
     POINT cursor;
+show_menu:
     GetCursorPos(&cursor);
     TrackPopupMenu(hMenu, 0, cursor.x, cursor.y, 0, activePane()->hwndList, NULL);
 }
