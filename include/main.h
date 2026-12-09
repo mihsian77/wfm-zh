@@ -59,6 +59,7 @@ static inline void timetToFileTime(time_t t, LPFILETIME result) {
 #include "input_dialog.h"
 #include "image_viewer.h"
 #include "archive_view.h"
+#include "menu_draw.h"
 
 extern HINSTANCE globalHInstance;
 #include "strings.h"

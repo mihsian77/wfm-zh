@@ -819,6 +819,7 @@ struct ContextMenuItem {
     wchar_t* cmdData;       // legacy: run via cmd /C
     wchar_t* openExe;       // "Open with" app: ShellExecute this exe with openFile
     wchar_t* openFile;      // the file to hand to openExe (heap; freed with the item)
+    struct MenuEntry me;    // 自绘用的图标与快捷键，画菜单只读这块
 };
 
 void onMenuItemLoadISOImageClick();
@@ -1543,6 +1544,12 @@ LRESULT CALLBACK ContentViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             rightDragPending = false;
             break;
         }
+        case WM_MEASUREITEM:
+            if (menuDrawMeasure((MEASUREITEMSTRUCT*)lParam)) return TRUE;
+            break;
+        case WM_DRAWITEM:
+            if (menuDrawDraw((DRAWITEMSTRUCT*)lParam)) return TRUE;
+            break;
         case WM_COMMAND: {
             if ((HWND)lParam == 0) {
                 int cmdId = LOWORD(wParam);
@@ -1720,11 +1727,12 @@ static void addContextMenuItem(HMENU hMenu, int id, struct ContextMenuItem* cmIt
     MENUITEMINFO item = {0};
     item.cbSize = sizeof(MENUITEMINFO);
     item.fMask = MIIM_TYPE | MIIM_DATA | MIIM_ID;
-    item.fType = MFT_STRING;
-    item.dwTypeData = cmItem->text;
-    item.cch = cmItem->text ? wcslen(cmItem->text) : 0;
+    item.fType = MFT_OWNERDRAW;
+    // 文字拷进固定缓冲：有的调用方文本是栈上的临时缓冲，绘制时指针早没了
+    cmItem->me.textBuf[0] = L'\0';
+    if (cmItem->text) wcsncpy_s(cmItem->me.textBuf, 160, cmItem->text, _TRUNCATE);
     item.wID = id;
-    item.dwItemData = (ULONG_PTR)cmItem;
+    item.dwItemData = (ULONG_PTR)&cmItem->me;
     if (id >= 0 && id < MAX_MENU_IDS) menuById[id] = cmItem;
 
     InsertMenuItem(hMenu, -1, TRUE, &item);
@@ -2108,10 +2116,18 @@ static void createContextMenu(enum ContextMenuType type) {
         addContextMenuItem(hMenu, id++, &cmiRefresh, false);
         // 排序方式子菜单（所有视图通用）
         HMENU hSort = CreatePopupMenu();
+        int sortIdFirst = id;
         addContextMenuItem(hSort, id++, &cmiSortName, false);
         addContextMenuItem(hSort, id++, &cmiSortType, false);
         addContextMenuItem(hSort, id++, &cmiSortSize, false);
         addContextMenuItem(hSort, id++, &cmiSortDate, false);
+        // 当前排序列打勾，菜单项顺序就是 列0..3 的顺序
+        {
+            struct Pane* sp = activePane();
+            if (sp && sp->sortColumnIdx >= 0 && sp->sortColumnIdx <= 3)
+                CheckMenuRadioItem(hSort, sortIdFirst, sortIdFirst + 3,
+                                   sortIdFirst + sp->sortColumnIdx, MF_BYCOMMAND);
+        }
         AppendMenuW(hMenu, MF_POPUP | MF_STRING, (UINT_PTR)hSort, lc_str.sort_by ? lc_str.sort_by : L"排序方式");
         addContextMenuItem(hMenu, id++, &cmiPaste, true);
         addContextMenuItem(hMenu, id++, &cmiPasteShortcut, true);
@@ -3074,6 +3090,61 @@ static void initContextMenuTexts(void) {
     cmiRunLocaleZHCN.text = lc_str.locale_zhcn;
     cmiRunLocaleZHTW.text = lc_str.locale_zhtw;
     cmiRunLocaleEN.text = lc_str.locale_en;
+
+    // 图标和快捷键提示。快捷键跟 LVN_KEYDOWN 里实际生效的键走，别写没绑定的
+    cmiOpen.me.icon = MK_OPEN;               cmiOpen.me.accel = L"Enter";
+    cmiOpenAsAdmin.me.icon = MK_ADMIN;
+    cmiEdit.me.icon = MK_TEXT;
+    cmiCut.me.icon = MK_CUT;                 cmiCut.me.accel = L"Ctrl+X";
+    cmiCopy.me.icon = MK_COPY;               cmiCopy.me.accel = L"Ctrl+C";
+    cmiPaste.me.icon = MK_PASTE;             cmiPaste.me.accel = L"Ctrl+V";
+    cmiPasteShortcut.me.icon = MK_LINK;
+    cmiCreateShortcut.me.icon = MK_LINK;
+    cmiDelete.me.icon = MK_DELETE;           cmiDelete.me.accel = L"Del";
+    cmiRename.me.icon = MK_RENAME;           cmiRename.me.accel = L"F2";
+    cmiBatchRename.me.icon = MK_RENAME;
+    cmiRefresh.me.icon = MK_REFRESH;         cmiRefresh.me.accel = L"F5";
+    cmiViewArchive.me.icon = MK_ZIP;
+    cmiCompressZip.me.icon = MK_ZIP;
+    cmiCompress7z.me.icon = MK_ZIP;
+    cmiExtractHere.me.icon = MK_ZIP;
+    cmiExtractToFolder.me.icon = MK_ZIP;
+    cmiTestArchive.me.icon = MK_INFO;
+    cmiTrashRestore.me.icon = MK_TRASH;
+    cmiTrashEmpty.me.icon = MK_TRASHFULL;
+    cmiCopyPath.me.icon = MK_COPY;
+    cmiExtractIcon.me.icon = MK_EXTRACTICON;
+    cmiMD5.me.icon = MK_KEY;
+    cmiHashSHA1.me.icon = MK_KEY;
+    cmiHashSHA256.me.icon = MK_KEY;
+    cmiViewText.me.icon = MK_TEXT;
+    cmiFolderSize.me.icon = MK_FOLDER;
+    cmiCopyTo.me.icon = MK_COPY;
+    cmiMoveTo.me.icon = MK_CUT;
+    cmiProperties.me.icon = MK_INFO;         cmiProperties.me.accel = L"Alt+Enter";
+    cmiNewFolder.me.icon = MK_NEWF;
+    cmiNewFile.me.icon = MK_NEWD;
+    cmiNewTxt.me.icon = MK_NEWTXT;
+    cmiNewBat.me.icon = MK_NEWBAT;
+    cmiNewReg.me.icon = MK_NEWREG;
+    cmiOpenCmd.me.icon = MK_CMD;
+    cmiLoadISOImage.me.icon = MK_CD;
+    cmiUnloadISOImage.me.icon = MK_EJECT;
+    cmiRunCustom.me.icon = MK_GEAR;
+    cmiRunLocaleJA.me.icon = MK_GLOBE;
+    cmiRunLocaleZHCN.me.icon = MK_GLOBE;
+    cmiRunLocaleZHTW.me.icon = MK_GLOBE;
+    cmiRunLocaleEN.me.icon = MK_GLOBE;
+    cmiLauncherBoost.me.icon = MK_APP;
+    cmiLauncherBoostAggressive.me.icon = MK_APP;
+    cmiLauncherRunWith.me.icon = MK_APP;
+    cmiLauncherChoose.me.icon = MK_GEAR;
+    cmiChooseProgram.me.icon = MK_APP;
+    cmiManageAssoc.me.icon = MK_GEAR;
+    cmiSortName.me.icon = MK_AUTOLIST;
+    cmiSortType.me.icon = MK_AUTOLIST;
+    cmiSortSize.me.icon = MK_AUTOLIST;
+    cmiSortDate.me.icon = MK_AUTOLIST;
 }
 
 void createContentView() {
