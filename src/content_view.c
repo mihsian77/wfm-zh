@@ -1430,6 +1430,28 @@ LRESULT CALLBACK ContentViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
     if (themeScrollbarsHookBefore(hwnd, msg, wParam)) return 0;
     if (msg == WM_MOUSEWHEEL || msg == WM_VSCROLL) cvMarkUserScroll();
     switch (msg) {
+        case WM_NOTIFY: {
+            // 列表头是本 ListView 的子控件，其 NM_CUSTOMDRAW 发到这里（不是 hwndMain），
+            // 在此自绘深色标题带。
+            NMHDR* nh = (NMHDR*)lParam;
+            if (nh->code == (UINT)NM_CUSTOMDRAW && nh->hwndFrom == ListView_GetHeader(hwnd)) {
+                LPNMCUSTOMDRAW cd = (LPNMCUSTOMDRAW)nh;
+                if (cd->dwDrawStage == CDDS_PREPAINT) {
+                    RECT rc; GetClientRect(nh->hwndFrom, &rc);
+                    HBRUSH b = CreateSolidBrush(themeFaceBg());
+                    FillRect(cd->hdc, &rc, b); DeleteObject(b);
+                    return CDRF_NOTIFYITEMDRAW;
+                }
+                if (cd->dwDrawStage == CDDS_ITEMPREPAINT) {
+                    SetTextColor(cd->hdc, themeFaceText());
+                    SetBkColor(cd->hdc, themeFaceBg());
+                    SetBkMode(cd->hdc, OPAQUE);
+                    return CDRF_NEWFONT;
+                }
+                return CDRF_DODEFAULT;
+            }
+            break;
+        }
         case WM_SETFOCUS: {
             cvSetActiveByHwnd(hwnd);
             break;
@@ -2206,7 +2228,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                 if (p->viewStyle == STYLE_LARGE_ICON) {
                     // 绘制选中/悬停背景
                     if (selected || hovered) {
-                        COLORREF bgColor = selected ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 120, 215);
+                        COLORREF bgColor = selected ? themeAccent() : themeHover();
                         HBRUSH bgBrush = CreateSolidBrush(bgColor);
                         RECT bgR = rc;
                         bgR.left += 2; bgR.right -= 2; bgR.top += 2; bgR.bottom -= 2;
@@ -2259,7 +2281,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                     }
 
                     // 绘制多行文件名（图标下方，居中，自动换行，长单词也强制换行）
-                    SetTextColor(hdc, selected ? GetSysColor(COLOR_HIGHLIGHTTEXT) : GetSysColor(COLOR_WINDOWTEXT));
+                    SetTextColor(hdc, selected ? themeAccentText() : themeFieldText());
                     SetBkMode(hdc, TRANSPARENT);
                     HGDIOBJ oldFont = SelectObject(hdc, getUIFont());
                     RECT textR = {rc.left + 6, rc.top + 56, rc.right - 6, rc.bottom - 4};
@@ -2271,7 +2293,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                 // 小图标视图：图标在左，文字在右
                 if (p->viewStyle == STYLE_SMALL_ICON) {
                     if (selected || hovered) {
-                        COLORREF bgColor = selected ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0,120,215);
+                        COLORREF bgColor = selected ? themeAccent() : themeHover();
                         HBRUSH bgBrush = CreateSolidBrush(bgColor);
                         RECT bgR = rc; bgR.left += 1; bgR.right -= 1; bgR.top += 1; bgR.bottom -= 1;
                         FillRect(hdc, &bgR, bgBrush);
@@ -2315,7 +2337,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                         if (himl && item->icon >= 0)
                             ImageList_Draw(himl, item->icon, hdc, rc.left + 2, rc.top + (rowH-16)/2, ILD_TRANSPARENT);
                     }
-                    SetTextColor(hdc, selected ? GetSysColor(COLOR_HIGHLIGHTTEXT) : GetSysColor(COLOR_WINDOWTEXT));
+                    SetTextColor(hdc, selected ? themeAccentText() : themeFieldText());
                     SetBkMode(hdc, TRANSPARENT);
                     HGDIOBJ oldFont2 = SelectObject(hdc, getUIFont());
                     RECT textR2 = {rc.left + 22, rc.top, rc.right - 2, rc.bottom};
@@ -2327,7 +2349,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                 // 列表视图：16px图标在左，单行文字在右，自动多列排列（标准Windows列表样式）
                 if (p->viewStyle == STYLE_LIST) {
                     if (selected || hovered) {
-                        COLORREF bgColor = selected ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0,120,215);
+                        COLORREF bgColor = selected ? themeAccent() : themeHover();
                         HBRUSH bgBrush = CreateSolidBrush(bgColor);
                         RECT bgR = rc; bgR.left += 1; bgR.right -= 1; bgR.top += 1; bgR.bottom -= 1;
                         FillRect(hdc, &bgR, bgBrush);
@@ -2373,7 +2395,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                             ImageList_Draw(himl, item->icon, hdc, rc.left + 2, iconY, ILD_TRANSPARENT);
                     }
                     // 文字：图标右侧，单行，省略号
-                    SetTextColor(hdc, selected ? GetSysColor(COLOR_HIGHLIGHTTEXT) : GetSysColor(COLOR_WINDOWTEXT));
+                    SetTextColor(hdc, selected ? themeAccentText() : themeFieldText());
                     SetBkMode(hdc, TRANSPARENT);
                     HGDIOBJ oldFont3 = SelectObject(hdc, getUIFont());
                     RECT textR3 = {rc.left + 22, rc.top, rc.right - 2, rc.bottom};
@@ -2386,17 +2408,17 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
 
                 COLORREF bgColor, textColor;
                 if (selected) {
-                    bgColor = GetSysColor(COLOR_HIGHLIGHT);
-                    textColor = GetSysColor(COLOR_HIGHLIGHTTEXT);
+                    bgColor = themeAccent();
+                    textColor = themeAccentText();
                     HBRUSH selBrush = CreateSolidBrush(bgColor);
                     FillRect(hdc, &rc, selBrush);
                     DeleteObject(selBrush);
                 } else {
-                    COLORREF winBg = GetSysColor(COLOR_WINDOW);
+                    COLORREF winBg = themeFieldBg();
                     if (hovered) {
                         // 悬停：将高亮颜色与窗口背景混合（30% 高亮）
 
-                        COLORREF hl = GetSysColor(COLOR_HIGHLIGHT);
+                        COLORREF hl = themeAccent();
                         bgColor = RGB(
                             (GetRValue(winBg)*7 + GetRValue(hl)*3)/10,
                             (GetGValue(winBg)*7 + GetGValue(hl)*3)/10,
@@ -2408,7 +2430,7 @@ LRESULT contentViewNotify(NMHDR* nmhdr) {
                         int adj = (r+g+b > 384) ? -12 : 16;  // light bg -> darker, dark bg -> lighter
                         bgColor = RGB(max(0,min(255,r+adj)), max(0,min(255,g+adj)), max(0,min(255,b+adj)));
                     } else bgColor = winBg;
-                    textColor = GetSysColor(COLOR_WINDOWTEXT);
+                    textColor = themeFieldText();
                     HBRUSH bgBrush = CreateSolidBrush(bgColor);
                     FillRect(hdc, &rc, bgBrush);
                     DeleteObject(bgBrush);
@@ -3042,11 +3064,32 @@ void cvFitColumns(HWND list, int totalWidth) {
     SendMessage(list, LVM_SETCOLUMNWIDTH, COLUMN_DATE_IDX, (LPARAM)dateW);
 }
 
+// 主题切换时重刷列表基色/文字色。ListView_SetBkColor 这类是建窗口时一次性设的，
+// 不跟着主题走，切深/浅色后空白区会留成旧底色，故单独提供给主题刷新流程调用。
+void cvApplyListTheme(void) {
+    for (int i = 0; i < NUM_PANES; i++) {
+        if (!panes[i].hwndList) continue;
+        ListView_SetBkColor(panes[i].hwndList, themeFieldBg());
+        ListView_SetTextBkColor(panes[i].hwndList, themeFieldBg());
+        ListView_SetTextColor(panes[i].hwndList, themeFieldText());
+        // 空白区要走 WM_ERASEBKGND 才会按新 BkColor 重刷，仅 Invalidate 不够
+        RedrawWindow(panes[i].hwndList, NULL, NULL,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+    }
+}
+
 static HWND createOneContentView() {
     HWND hwnd = CreateWindowEx(0, WC_LISTVIEW, NULL, WS_VISIBLE | WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_BORDER | LVS_OWNERDATA | LVS_REPORT | LVS_SHAREIMAGELISTS,
                                0, 0, 0, 0, hwndMain, (HMENU)NULL, globalHInstance, NULL);
     OrigWndProc = (WNDPROC)SetWindowLongPtr(hwnd, GWLP_WNDPROC, (LONG_PTR)ContentViewWndProc);
     SendMessage(hwnd, WM_SETFONT, (WPARAM)getUIFont(), TRUE);
+    // 空白区/基色跟随主题，深色下整片列表区不再留白
+    ListView_SetBkColor(hwnd, themeFieldBg());
+    ListView_SetTextBkColor(hwnd, themeFieldBg());
+    ListView_SetTextColor(hwnd, themeFieldText());
+    // 头控件去掉视觉样式，改由 NM_CUSTOMDRAW 自绘，深色下标题带才会上色
+    HWND hdr = ListView_GetHeader(hwnd);
+    if (hdr) SetWindowTheme(hdr, L" ", L" ");
     // 注册为 OLE 放置目标（接受从 Linux 文件管理器 / 其他应用拖入的文件）
 
     if (!g_dropTarget) g_dropTarget = createDropTarget();

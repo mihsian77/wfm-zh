@@ -744,6 +744,7 @@ static void applyThemeAndRefresh(void) {
     createMainMenu();
     // 刷新内容区（主题颜色变化）
     cvRefreshLanguage();
+    cvApplyListTheme();
     // 重绘标题栏、工具栏、状态栏、导航栏
     InvalidateRect(hwndMain, NULL, TRUE);
     DrawMenuBar(hwndMain);
@@ -1039,7 +1040,7 @@ static LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             RECT rc; GetClientRect(hwnd, &rc);
             // 背景。
 
-            HBRUSH bg = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
+            HBRUSH bg = CreateSolidBrush(themeFieldBg());
             FillRect(hdc, &rc, bg); DeleteObject(bg);
 
             int margin = 12;
@@ -1047,7 +1048,8 @@ static LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             int y = margin;
 
             if (!previewPath[0]) {
-                SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
+                SetTextColor(hdc, themePlaceholder());
+                SetBkMode(hdc, TRANSPARENT);
                 HFONT old = (HFONT)SelectObject(hdc, getUIFont());
                 RECT tr = {margin, y, rc.right - margin, y + 40};
                 DrawTextW(hdc, L"选择文件以预览", -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1114,7 +1116,8 @@ static LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                 DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, NULL);
             HFONT old = (HFONT)SelectObject(hdc, hName ? hName : getUIFont());
-            SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+            SetTextColor(hdc, themeFieldText());
+            SetBkMode(hdc, TRANSPARENT);
             RECT nr = {margin, y, rc.right - margin, y + 40};
             const wchar_t* name = wcsrchr(previewPath, L'\\');
             name = name ? name + 1 : previewPath;
@@ -1125,7 +1128,7 @@ static LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
             // 分隔符。
 
-            HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DFACE));
+            HPEN pen = CreatePen(PS_SOLID, 1, themeFaceLine());
             HPEN oldPen = (HPEN)SelectObject(hdc, pen);
             MoveToEx(hdc, margin, y, NULL); LineTo(hdc, rc.right - margin, y);
             SelectObject(hdc, oldPen); DeleteObject(pen);
@@ -1135,7 +1138,7 @@ static LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
             HFONT hf = getUIFont();
             old = (HFONT)SelectObject(hdc, hf);
-            SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+            SetTextColor(hdc, themeFieldText());
             SetBkMode(hdc, TRANSPARENT);
             wchar_t row[128];
             int rowH = 20;
