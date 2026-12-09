@@ -348,9 +348,12 @@ LRESULT treeviewNotify(NMHDR* nmhdr) {
                 int favIdx;
                 if (isFavItem(item.lParam, &favIdx)) {
                     HMENU m = CreatePopupMenu();
-                    AppendMenuW(m, MF_STRING, 1, L"\u79fb\u9664\u6536\u85cf");  // 移除收藏
+                    static struct MenuEntry favEntry;
+                    menuAddItem(m, 1, L"\u79fb\u9664\u6536\u85cf", MK_DELETE, NULL, false, &favEntry);  // 移除收藏
                     POINT pt; GetCursorPos(&pt);
-                    int cmd = TrackPopupMenu(m, TPM_RETURNCMD, pt.x, pt.y, 0, hwndTreeview, NULL);
+                    // owner 换成主窗口：自绘尺寸消息只有 owner 收得到，
+                    // 树控件的原始窗口过程不认识这些消息；TPM_RETURNCMD 不依赖窗口路由
+                    int cmd = TrackPopupMenu(m, TPM_RETURNCMD, pt.x, pt.y, 0, hwndMain, NULL);
                     DestroyMenu(m);
                     if (cmd == 1) favRemoveAt(favIdx);
                 }

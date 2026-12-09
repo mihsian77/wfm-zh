@@ -1519,19 +1519,7 @@ static void addBar(HMENU h, UINT id, const wchar_t* text, unsigned char icon,
                    const wchar_t* accel, bool checked) {
     if (s_barCount >= (int)(sizeof(s_barEntries) / sizeof(s_barEntries[0]))) return;
     struct MenuEntry* me = &s_barEntries[s_barCount++];
-    memset(me, 0, sizeof(*me));
-    if (text) wcsncpy_s(me->textBuf, 160, text, _TRUNCATE);
-    me->accel = accel;
-    me->icon = icon;
-
-    MENUITEMINFOW item = {0};
-    item.cbSize = sizeof(item);
-    item.fMask = MIIM_TYPE | MIIM_DATA | MIIM_ID;
-    item.fType = MFT_OWNERDRAW;
-    item.wID = id;
-    item.dwItemData = (ULONG_PTR)me;
-    InsertMenuItemW(h, -1, TRUE, &item);
-    if (checked) CheckMenuItem(h, id, MF_BYCOMMAND | MF_CHECKED);
+    menuAddItem(h, id, text, icon, accel, checked, me);
 }
 
 static void createMainMenu() {

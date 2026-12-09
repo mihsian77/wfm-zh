@@ -32,4 +32,9 @@ bool menuDrawDraw(const DRAWITEMSTRUCT* dis);
 // 按需取图标，进程内缓存
 HICON menuIconGet(unsigned char icon);
 
+// 往菜单里插一条自绘项。storage 由调用方提供一块静态数组，
+// 要活到菜单销毁为止；菜单展示是模态的，同屏不会有两套菜单打架
+void menuAddItem(HMENU h, UINT id, const wchar_t* text, unsigned char icon,
+                 const wchar_t* accel, bool checked, struct MenuEntry* storage);
+
 #endif

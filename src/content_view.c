@@ -1517,15 +1517,16 @@ LRESULT CALLBACK ContentViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     }
                 }
                 HMENU hMenu = CreatePopupMenu();
+                static struct MenuEntry dropEntries[5];
                 if (onFolder) {
-                    AppendMenuW(hMenu, MF_STRING, 1, L"移动到此处");
-                    AppendMenuW(hMenu, MF_STRING, 2, L"复制到此处");
-                    AppendMenuW(hMenu, MF_STRING, 3, L"在此处创建快捷方式");
+                    menuAddItem(hMenu, 1, L"移动到此处", MK_CUT, NULL, false, &dropEntries[0]);
+                    menuAddItem(hMenu, 2, L"复制到此处", MK_COPY, NULL, false, &dropEntries[1]);
+                    menuAddItem(hMenu, 3, L"在此处创建快捷方式", MK_LINK, NULL, false, &dropEntries[2]);
                 } else {
-                    AppendMenuW(hMenu, MF_STRING, 4, L"使用该程序打开");
+                    menuAddItem(hMenu, 4, L"使用该程序打开", MK_APP, NULL, false, &dropEntries[3]);
                 }
                 AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-                AppendMenuW(hMenu, MF_STRING, 0, L"取消");
+                menuAddItem(hMenu, 0, L"取消", MK_NONE, NULL, false, &dropEntries[4]);
                 int cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_LEFTBUTTON, pt.x, pt.y, 0, hwndMain, NULL);
                 DestroyMenu(hMenu);
                 if (cmd == 1 && onFolder) {
@@ -5980,8 +5981,13 @@ void recentAdd(wchar_t* path) {
 }
 void recentMenu(void) {
     HMENU m=CreatePopupMenu();
-    if(recentCount==0){AppendMenuW(m,MF_STRING|MF_GRAYED,0,lc_str.no_recent);}
-    int i; for(i=0;i<recentCount;i++) AppendMenuW(m,MF_STRING,400+i,recentPaths[i]);
+    static struct MenuEntry recentEntries[RECENT_MAX + 1];
+    if(recentCount==0){
+        menuAddItem(m, 0, lc_str.no_recent, MK_NONE, NULL, false, &recentEntries[0]);
+        EnableMenuItem(m, 0, MF_BYCOMMAND | MF_GRAYED);
+    }
+    int i; for(i=0;i<recentCount;i++)
+        menuAddItem(m, 400+i, recentPaths[i], MK_FOLDER, NULL, false, &recentEntries[i + 1]);
     POINT pt; GetCursorPos(&pt);
     int cmd=TrackPopupMenu(m,TPM_RETURNCMD,pt.x,pt.y,0,hwndMain,NULL);
     DestroyMenu(m);

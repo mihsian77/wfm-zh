@@ -218,3 +218,21 @@ bool menuDrawDraw(const DRAWITEMSTRUCT* dis) {
     SelectObject(hdc, old);
     return true;
 }
+
+void menuAddItem(HMENU h, UINT id, const wchar_t* text, unsigned char icon,
+                 const wchar_t* accel, bool checked, struct MenuEntry* storage) {
+    if (!h || !storage) return;
+    memset(storage, 0, sizeof(*storage));
+    if (text) wcsncpy_s(storage->textBuf, 160, text, _TRUNCATE);
+    storage->accel = accel;
+    storage->icon = icon;
+
+    MENUITEMINFOW item = {0};
+    item.cbSize = sizeof(item);
+    item.fMask = MIIM_TYPE | MIIM_DATA | MIIM_ID;
+    item.fType = MFT_OWNERDRAW;
+    item.wID = id;
+    item.dwItemData = (ULONG_PTR)storage;
+    InsertMenuItemW(h, -1, TRUE, &item);
+    if (checked) CheckMenuItem(h, id, MF_BYCOMMAND | MF_CHECKED);
+}
