@@ -1558,7 +1558,7 @@ static void createMainMenu() {
     HMENU hmOld = GetMenu(hwndMain);
 
     HMENU hmFile = CreatePopupMenu();
-    addBar(hmFile, ID_FILE_EXIT, lc_str.exit, MK_NONE, NULL, false);
+    addBar(hmFile, ID_FILE_EXIT, lc_str.exit, MK_EXIT, NULL, false);
 
     HMENU hmEdit = CreatePopupMenu();
     addBar(hmEdit, ID_EDIT_CUT, lc_str.cut, MK_CUT, L"Ctrl+X", false);
@@ -1566,56 +1566,56 @@ static void createMainMenu() {
     addBar(hmEdit, ID_EDIT_PASTE, lc_str.paste, MK_PASTE, L"Ctrl+V", false);
     addBar(hmEdit, ID_EDIT_PASTE_SHORTCUT, lc_str.paste_shortcut, MK_LINK, NULL, false);
     AppendMenu(hmEdit, MF_SEPARATOR, 0, NULL);
-    addBar(hmEdit, ID_EDIT_SELECT_ALL, lc_str.select_all, MK_NONE, L"Ctrl+A", false);
+    addBar(hmEdit, ID_EDIT_SELECT_ALL, lc_str.select_all, MK_SELECTALL, L"Ctrl+A", false);
 
     HMENU hmView = CreatePopupMenu();
-    addBar(hmView, ID_VIEW_LARGEICONS, lc_str.large_icons, MK_STACK, NULL, false);
-    addBar(hmView, ID_VIEW_SMALLICONS, lc_str.small_icons, MK_AUTOLIST, NULL, false);
-    addBar(hmView, ID_VIEW_LIST, lc_str.list, MK_AUTOLIST, NULL, false);
-    addBar(hmView, ID_VIEW_DETAILS, lc_str.details, MK_AUTOLIST, NULL, false);
+    addBar(hmView, ID_VIEW_LARGEICONS, lc_str.large_icons, MK_VLARGE, NULL, false);
+    addBar(hmView, ID_VIEW_SMALLICONS, lc_str.small_icons, MK_VSMALL, NULL, false);
+    addBar(hmView, ID_VIEW_LIST, lc_str.list, MK_VLIST, NULL, false);
+    addBar(hmView, ID_VIEW_DETAILS, lc_str.details, MK_VDETAIL, NULL, false);
     AppendMenu(hmView, MF_SEPARATOR, 0, NULL);
-    addBar(hmView, ID_VIEW_SPLIT, lc_str.split_view, MK_NONE, NULL, false);
+    addBar(hmView, ID_VIEW_SPLIT, lc_str.split_view, MK_SPLIT, NULL, false);
     addBar(hmView, ID_VIEW_SYNC_PANES, L"同步浏览", MK_FOLDER, NULL, false);
     addBar(hmView, ID_VIEW_PREVIEW, lc_str.preview_pane, MK_INFO, NULL, false);
     addBar(hmView, ID_VIEW_HIDDEN, lc_str.show_hidden, MK_FOLDER, NULL, false);
     addBar(hmView, ID_VIEW_MEMORY, L"显示存储信息", MK_DRIVEFIXED, NULL, false);
-    addBar(hmView, ID_VIEW_FINDCONTENT, lc_str.find_content, MK_TEXT, NULL, false);
+    addBar(hmView, ID_VIEW_FINDCONTENT, lc_str.find_content, MK_SEARCH, NULL, false);
     // 排序方式子菜单：所有视图通用，不依赖右键空白
     {
         HMENU hmSort = CreatePopupMenu();
-        addBar(hmSort, ID_SORT_NAME, lc_str.sort_name, MK_AUTOLIST, NULL, false);
-        addBar(hmSort, ID_SORT_TYPE, lc_str.sort_type, MK_AUTOLIST, NULL, false);
-        addBar(hmSort, ID_SORT_SIZE, lc_str.sort_size, MK_AUTOLIST, NULL, false);
-        addBar(hmSort, ID_SORT_DATE, lc_str.sort_date, MK_AUTOLIST, NULL, false);
+        addBar(hmSort, ID_SORT_NAME, lc_str.sort_name, MK_SORT_NAME, NULL, false);
+        addBar(hmSort, ID_SORT_TYPE, lc_str.sort_type, MK_SORT_TYPE, NULL, false);
+        addBar(hmSort, ID_SORT_SIZE, lc_str.sort_size, MK_SORT_SIZE, NULL, false);
+        addBar(hmSort, ID_SORT_DATE, lc_str.sort_date, MK_SORT_DATE, NULL, false);
         AppendMenu(hmView, MF_POPUP | MF_STRING, (UINT_PTR)hmSort, lc_str.sort_by ? lc_str.sort_by : L"排序方式");
     }
     // 字体大小子菜单：用户可自由调整，比自适应DPI更直接有效
     {
         HMENU hmFont = CreatePopupMenu();
-        addBar(hmFont, ID_VIEW_FONT_SMALL, L"小 (9pt)", MK_NONE, NULL, g_fontSizePt == 9);
-        addBar(hmFont, ID_VIEW_FONT_MEDIUM, L"标准 (11pt)", MK_NONE, NULL, g_fontSizePt == 11);
-        addBar(hmFont, ID_VIEW_FONT_LARGE, L"大 (13pt)", MK_NONE, NULL, g_fontSizePt == 13);
-        addBar(hmFont, ID_VIEW_FONT_XLARGE, L"特大 (15pt)", MK_NONE, NULL, g_fontSizePt == 15);
+        addBar(hmFont, ID_VIEW_FONT_SMALL, L"小 (9pt)", MK_FONT_S, NULL, g_fontSizePt == 9);
+        addBar(hmFont, ID_VIEW_FONT_MEDIUM, L"标准 (11pt)", MK_FONT_M, NULL, g_fontSizePt == 11);
+        addBar(hmFont, ID_VIEW_FONT_LARGE, L"大 (13pt)", MK_FONT_L, NULL, g_fontSizePt == 13);
+        addBar(hmFont, ID_VIEW_FONT_XLARGE, L"特大 (15pt)", MK_FONT_XL, NULL, g_fontSizePt == 15);
         AppendMenu(hmView, MF_POPUP | MF_STRING, (UINT_PTR)hmFont, lc_str.font_size);
     }
     AppendMenu(hmView, MF_SEPARATOR, 0, NULL);
     addBar(hmView, ID_VIEW_GAME_MODE, lc_str.game_mode, MK_GEAR, NULL, false);
-    addBar(hmView, ID_VIEW_COMPARE, lc_str.compare_panes, MK_STACK, NULL, false);
+    addBar(hmView, ID_VIEW_COMPARE, lc_str.compare_panes, MK_DIFF, NULL, false);
     // 主题子菜单：浅色/深色/自定义（原主题系统无菜单入口，用户找不到深色模式）
     {
         HMENU hmTheme = CreatePopupMenu();
         int curTheme = themeGetMode();
-        addBar(hmTheme, ID_VIEW_THEME_LIGHT, L"浅色主题", MK_NONE, NULL, curTheme == THEME_LIGHT);
-        addBar(hmTheme, ID_VIEW_THEME_DARK, L"深色主题", MK_NONE, NULL, curTheme == THEME_DARK);
-        addBar(hmTheme, ID_VIEW_THEME_CUSTOM, L"自定义", MK_NONE, NULL, curTheme == THEME_CUSTOM);
+        addBar(hmTheme, ID_VIEW_THEME_LIGHT, L"浅色主题", MK_THEME_LIGHT, NULL, curTheme == THEME_LIGHT);
+        addBar(hmTheme, ID_VIEW_THEME_DARK, L"深色主题", MK_THEME_DARK, NULL, curTheme == THEME_DARK);
+        addBar(hmTheme, ID_VIEW_THEME_CUSTOM, L"自定义", MK_THEME_CUSTOM, NULL, curTheme == THEME_CUSTOM);
         AppendMenu(hmView, MF_POPUP | MF_STRING, (UINT_PTR)hmTheme, L"主题");
 
         // 大图标间距子菜单（影响图标视觉大小和标签行数）
         HMENU hmIconSpacing = CreatePopupMenu();
         int curSpacing = cvGetLargeIconSpacing();
-        addBar(hmIconSpacing, ID_VIEW_ICON_SPACING_COMPACT, L"紧凑（单行标签）", MK_NONE, NULL, curSpacing == 0);
-        addBar(hmIconSpacing, ID_VIEW_ICON_SPACING_NORMAL, L"标准（双行标签）", MK_NONE, NULL, curSpacing == 1);
-        addBar(hmIconSpacing, ID_VIEW_ICON_SPACING_ROOMY, L"宽松（多行标签）", MK_NONE, NULL, curSpacing == 2);
+        addBar(hmIconSpacing, ID_VIEW_ICON_SPACING_COMPACT, L"紧凑（单行标签）", MK_SPACING_1, NULL, curSpacing == 0);
+        addBar(hmIconSpacing, ID_VIEW_ICON_SPACING_NORMAL, L"标准（双行标签）", MK_SPACING_2, NULL, curSpacing == 1);
+        addBar(hmIconSpacing, ID_VIEW_ICON_SPACING_ROOMY, L"宽松（多行标签）", MK_SPACING_3, NULL, curSpacing == 2);
         AppendMenu(hmView, MF_POPUP | MF_STRING, (UINT_PTR)hmIconSpacing, L"大图标间距");
     }
     hViewMenu = hmView;
@@ -1625,13 +1625,13 @@ static void createMainMenu() {
     CheckMenuItem(hViewMenu, ID_VIEW_PREVIEW, MF_BYCOMMAND | (previewOn ? MF_CHECKED : MF_UNCHECKED));
 
     HMENU hmNav = CreatePopupMenu();
-    addBar(hmNav, ID_NAV_BACK, lc_str.nav_back, MK_NONE, NULL, false);
-    addBar(hmNav, ID_NAV_FORWARD, lc_str.nav_forward, MK_NONE, NULL, false);
+    addBar(hmNav, ID_NAV_BACK, lc_str.nav_back, MK_NAVBACK, NULL, false);
+    addBar(hmNav, ID_NAV_FORWARD, lc_str.nav_forward, MK_NAVFWD, NULL, false);
     AppendMenu(hmNav, MF_SEPARATOR, 0, NULL);
     addBar(hmNav, ID_NAV_RECENT, lc_str.recent_places, MK_FOLDER, NULL, false);
     AppendMenu(hmNav, MF_SEPARATOR, 0, NULL);
     addBar(hmNav, ID_TAB_NEW, L"新建标签页", MK_NEWD, L"Ctrl+T", false);
-    addBar(hmNav, ID_TAB_CLOSE, L"关闭标签页", MK_NONE, L"Ctrl+W", false);
+    addBar(hmNav, ID_TAB_CLOSE, L"关闭标签页", MK_TABCLOSE, L"Ctrl+W", false);
 
     HMENU hmTools = CreatePopupMenu();
     addBar(hmTools, ID_TOOL_NOTEPAD, lc_str.tool_notepad, MK_TEXT, NULL, false);

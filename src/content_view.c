@@ -3144,21 +3144,23 @@ static void initContextMenuTexts(void) {
     cmiRefresh.me.icon = MK_REFRESH;         cmiRefresh.me.accel = L"F5";
     cmiViewArchive.me.icon = MK_ZIP;
     cmiCompressZip.me.icon = MK_ZIP;
-    cmiCompress7z.me.icon = MK_ZIP;
-    cmiExtractHere.me.icon = MK_ZIP;
-    cmiExtractToFolder.me.icon = MK_ZIP;
-    cmiTestArchive.me.icon = MK_INFO;
+    cmiCompress7z.me.icon = MK_ZIP7;
+    cmiExtractHere.me.icon = MK_UNZIP_HERE;
+    cmiExtractToFolder.me.icon = MK_UNZIP_TO;
+    cmiTestArchive.me.icon = MK_TEST;
     cmiTrashRestore.me.icon = MK_TRASH;
     cmiTrashEmpty.me.icon = MK_TRASHFULL;
-    cmiCopyPath.me.icon = MK_COPY;
+    cmiCopyPath.me.icon = MK_COPYPATH;
     cmiExtractIcon.me.icon = MK_EXTRACTICON;
-    cmiMD5.me.icon = MK_KEY;
-    cmiHashSHA1.me.icon = MK_KEY;
-    cmiHashSHA256.me.icon = MK_KEY;
+    cmiMD5.me.icon = MK_HASH_MD5;
+    cmiHashSHA1.me.icon = MK_HASH_SHA1;
+    cmiHashSHA256.me.icon = MK_HASH_SHA256;
     cmiViewText.me.icon = MK_TEXT;
     cmiFolderSize.me.icon = MK_FOLDER;
-    cmiCopyTo.me.icon = MK_COPY;
-    cmiMoveTo.me.icon = MK_CUT;
+    cmiCopyTo.me.icon = MK_COPYTO;
+    cmiMoveTo.me.icon = MK_MOVETO;
+    cmiAddToFav.me.icon = MK_STAR;
+    cmiDiff.me.icon = MK_DIFF;
     cmiProperties.me.icon = MK_INFO;         cmiProperties.me.accel = L"Alt+Enter";
     cmiNewFolder.me.icon = MK_NEWF;
     cmiNewFile.me.icon = MK_NEWD;
@@ -3179,10 +3181,27 @@ static void initContextMenuTexts(void) {
     cmiLauncherChoose.me.icon = MK_GEAR;
     cmiChooseProgram.me.icon = MK_APP;
     cmiManageAssoc.me.icon = MK_GEAR;
-    cmiSortName.me.icon = MK_AUTOLIST;
-    cmiSortType.me.icon = MK_AUTOLIST;
-    cmiSortSize.me.icon = MK_AUTOLIST;
-    cmiSortDate.me.icon = MK_AUTOLIST;
+    cmiSortName.me.icon = MK_SORT_NAME;
+    cmiSortType.me.icon = MK_SORT_TYPE;
+    cmiSortSize.me.icon = MK_SORT_SIZE;
+    cmiSortDate.me.icon = MK_SORT_DATE;
+
+    // 包内提取、内容搜索、启动参数预设各自配图形，不再留空
+    cmiArchExtract.me.icon = MK_EXTRACT;
+    cmiArchExtractAll.me.icon = MK_UNZIP_TO;
+    cmiContentSearch.me.icon = MK_SEARCH;
+    cmiRunWindowed.me.icon = MK_WIN;
+    cmiRunFullscreen.me.icon = MK_FULLSCR;
+    cmiRunBorderless.me.icon = MK_NOBORDER;
+    cmiRunDX11.me.icon = MK_G_D3D11;
+    cmiRunD3D9.me.icon = MK_G_D3D9;
+    cmiRunVulkan.me.icon = MK_G_VK;
+    cmiRunNoDebug.me.icon = MK_G_NODEBUG;
+    cmiRunSingleThread.me.icon = MK_G_SINGLE;
+    cmiRunNoSplash.me.icon = MK_G_NOSPLASH;
+    cmiRunSafeMode.me.icon = MK_G_SAFE;
+    cmiRunAdaptiveW.me.icon = MK_G_ADPTW;
+    cmiRunAdaptiveF.me.icon = MK_G_ADPTF;
 }
 
 void createContentView() {

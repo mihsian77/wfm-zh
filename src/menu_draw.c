@@ -14,6 +14,7 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <math.h>
 #include "menu_draw.h"
 #include "resource.h"
 
@@ -110,6 +111,7 @@ HICON menuIconGet(unsigned char icon) {
         case MK_NEWF:       hi = loadResIcon(IDI_NEW_FOLDER); break;
         case MK_NEWD:       hi = loadResIcon(IDI_NEW_FILE); break;
         case MK_REFRESH:    hi = loadResIcon(IDI_REFRESH); break;
+        case MK_SEARCH:     hi = loadResIcon(IDI_SEARCH); break;
 
         case MK_OPEN:       hi = loadStockIcon(SIID_FOLDEROPEN); break;
         case MK_ADMIN:      hi = loadStockIcon(SIID_SHIELD); break;
@@ -142,6 +144,334 @@ HICON menuIconGet(unsigned char icon) {
 
     s_icons[icon] = hi;
     return hi;
+}
+
+// 手绘图形兜底：没有现成图标的条目画个简单矢量图形，
+// 不再共用泛图标或留空。坐标按 16 基准等比放大，跟 drawCheck 一个规矩
+#define GX(v) (x + (int)((v) * sz / 16))
+#define GY(v) (y + (int)((v) * sz / 16))
+
+static void drawGlyphText(HDC hdc, int x, int y, int sz, const wchar_t* s,
+                          int scale, COLORREF c) {
+    int h = sz * scale / 16;
+    if (h < 6) h = 6;
+    HFONT f = CreateFontW(-h, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+                          0, 0, 0, 0, L"MS Shell Dlg");
+    HFONT old = (HFONT)SelectObject(hdc, f);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, c);
+    RECT r = {x, y, x + sz, y + sz};
+    DrawTextW(hdc, s, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(hdc, old);
+    DeleteObject(f);
+}
+
+static void drawGlyph(HDC hdc, unsigned char kind, int x, int y, int sz,
+                      COLORREF fg, COLORREF bg) {
+    int w = sz / 16 > 1 ? sz / 16 : 1;
+    HPEN pen = CreatePen(PS_SOLID, w, fg);
+    HGDIOBJ oldPen = SelectObject(hdc, pen);
+    HGDIOBJ oldBr = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+    switch (kind) {
+        case MK_ZIP7:
+        case MK_TEST: {
+            Rectangle(hdc, GX(2), GY(2), GX(14), GY(14));
+            if (kind == MK_ZIP7) {
+                for (int yy = 3; yy < 13; yy += 3) {
+                    MoveToEx(hdc, GX(8), GY(yy), NULL);
+                    LineTo(hdc, GX(8), GY(yy + 1));
+                }
+            } else {
+                MoveToEx(hdc, GX(4), GY(8), NULL);
+                LineTo(hdc, GX(7), GY(12));
+                LineTo(hdc, GX(12), GY(4));
+            }
+            break;
+        }
+        case MK_UNZIP_HERE: {
+            MoveToEx(hdc, GX(8), GY(2), NULL);
+            LineTo(hdc, GX(8), GY(11));
+            MoveToEx(hdc, GX(5), GY(8), NULL);
+            LineTo(hdc, GX(8), GY(12));
+            LineTo(hdc, GX(11), GY(8));
+            MoveToEx(hdc, GX(3), GY(14), NULL);
+            LineTo(hdc, GX(13), GY(14));
+            break;
+        }
+        case MK_UNZIP_TO: {
+            MoveToEx(hdc, GX(2), GY(5), NULL);
+            LineTo(hdc, GX(2), GY(13));
+            LineTo(hdc, GX(14), GY(13));
+            LineTo(hdc, GX(14), GY(7));
+            LineTo(hdc, GX(7), GY(7));
+            LineTo(hdc, GX(5), GY(4));
+            LineTo(hdc, GX(2), GY(4));
+            MoveToEx(hdc, GX(9), GY(8), NULL);
+            LineTo(hdc, GX(9), GY(11));
+            MoveToEx(hdc, GX(7), GY(10), NULL);
+            LineTo(hdc, GX(9), GY(12));
+            LineTo(hdc, GX(11), GY(10));
+            break;
+        }
+        case MK_HASH_MD5:   drawGlyphText(hdc, x, y, sz, L"#5", 8, fg); break;
+        case MK_HASH_SHA1:  drawGlyphText(hdc, x, y, sz, L"#1", 8, fg); break;
+        case MK_HASH_SHA256: drawGlyphText(hdc, x, y, sz, L"#2", 8, fg); break;
+        case MK_COPYTO: {
+            Rectangle(hdc, GX(2), GY(2), GX(9), GY(8));
+            Rectangle(hdc, GX(6), GY(6), GX(13), GY(12));
+            MoveToEx(hdc, GX(6), GY(14), NULL);
+            LineTo(hdc, GX(13), GY(14));
+            MoveToEx(hdc, GX(11), GY(12), NULL);
+            LineTo(hdc, GX(13), GY(14));
+            LineTo(hdc, GX(11), GY(16) - 2 * sz / 16);
+            break;
+        }
+        case MK_MOVETO: {
+            Rectangle(hdc, GX(2), GY(3), GX(9), GY(13));
+            MoveToEx(hdc, GX(10), GY(8), NULL);
+            LineTo(hdc, GX(14), GY(8));
+            MoveToEx(hdc, GX(12), GY(6), NULL);
+            LineTo(hdc, GX(14), GY(8));
+            LineTo(hdc, GX(12), GY(10));
+            break;
+        }
+        case MK_COPYPATH: {
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Ellipse(hdc, GX(2), GY(6), GX(7), GY(11));
+            Ellipse(hdc, GX(9), GY(5), GX(14), GY(10));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            MoveToEx(hdc, GX(6), GY(9), NULL);
+            LineTo(hdc, GX(10), GY(7));
+            break;
+        }
+        case MK_SORT_NAME: {
+            MoveToEx(hdc, GX(3), GY(4), NULL);  LineTo(hdc, GX(13), GY(4));
+            MoveToEx(hdc, GX(3), GY(8), NULL);  LineTo(hdc, GX(11), GY(8));
+            MoveToEx(hdc, GX(3), GY(12), NULL); LineTo(hdc, GX(9), GY(12));
+            break;
+        }
+        case MK_SORT_TYPE: {
+            Rectangle(hdc, GX(2), GY(4), GX(8), GY(12));
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Ellipse(hdc, GX(9), GY(3), GX(15), GY(11));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_SORT_SIZE: {
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Rectangle(hdc, GX(3), GY(10), GX(5), GY(13));
+            Rectangle(hdc, GX(7), GY(7), GX(9), GY(13));
+            Rectangle(hdc, GX(11), GY(3), GX(13), GY(13));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_SORT_DATE: {
+            Rectangle(hdc, GX(2), GY(4), GX(14), GY(14));
+            MoveToEx(hdc, GX(2), GY(7), NULL); LineTo(hdc, GX(14), GY(7));
+            MoveToEx(hdc, GX(5), GY(2), NULL); LineTo(hdc, GX(5), GY(5));
+            MoveToEx(hdc, GX(11), GY(2), NULL); LineTo(hdc, GX(11), GY(5));
+            break;
+        }
+        case MK_VLARGE: {
+            Rectangle(hdc, GX(3), GY(3), GX(13), GY(13));
+            break;
+        }
+        case MK_VSMALL: {
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Rectangle(hdc, GX(3), GY(3), GX(6), GY(6));
+            Rectangle(hdc, GX(10), GY(3), GX(13), GY(6));
+            Rectangle(hdc, GX(3), GY(10), GX(6), GY(13));
+            Rectangle(hdc, GX(10), GY(10), GX(13), GY(13));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_VLIST: {
+            MoveToEx(hdc, GX(3), GY(4), NULL);  LineTo(hdc, GX(13), GY(4));
+            MoveToEx(hdc, GX(3), GY(8), NULL);  LineTo(hdc, GX(13), GY(8));
+            MoveToEx(hdc, GX(3), GY(12), NULL); LineTo(hdc, GX(13), GY(12));
+            break;
+        }
+        case MK_VDETAIL: {
+            MoveToEx(hdc, GX(9), GY(2), NULL); LineTo(hdc, GX(9), GY(14));
+            MoveToEx(hdc, GX(2), GY(5), NULL);  LineTo(hdc, GX(8), GY(5));
+            MoveToEx(hdc, GX(2), GY(8), NULL);  LineTo(hdc, GX(8), GY(8));
+            MoveToEx(hdc, GX(2), GY(11), NULL); LineTo(hdc, GX(8), GY(11));
+            break;
+        }
+        case MK_FONT_S:  drawGlyphText(hdc, x, y, sz, L"A", 8, fg); break;
+        case MK_FONT_M:  drawGlyphText(hdc, x, y, sz, L"A", 10, fg); break;
+        case MK_FONT_L:  drawGlyphText(hdc, x, y, sz, L"A", 12, fg); break;
+        case MK_FONT_XL: drawGlyphText(hdc, x, y, sz, L"A", 15, fg); break;
+        case MK_THEME_LIGHT: {
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Ellipse(hdc, GX(5), GY(5), GX(11), GY(11));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            for (int i = 0; i < 8; i++) {
+                double a = i * 3.14159265 / 4;
+                int cx = GX(8), cy = GY(8);
+                MoveToEx(hdc, cx + (int)(6.2 * sz / 16 * cos(a)),
+                                cy + (int)(6.2 * sz / 16 * sin(a)), NULL);
+                LineTo(hdc, cx + (int)(7.8 * sz / 16 * cos(a)),
+                                cy + (int)(7.8 * sz / 16 * sin(a)));
+            }
+            break;
+        }
+        case MK_THEME_DARK: {
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Ellipse(hdc, GX(3), GY(3), GX(13), GY(13));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            br = CreateSolidBrush(bg);
+            b = SelectObject(hdc, br);
+            Ellipse(hdc, GX(7), GY(1), GX(15), GY(9));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_THEME_CUSTOM: {
+            Rectangle(hdc, GX(2), GY(5), GX(14), GY(12));
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Ellipse(hdc, GX(4), GY(7), GX(6), GY(9));
+            Ellipse(hdc, GX(7), GY(9), GX(9), GY(11));
+            Ellipse(hdc, GX(10), GY(7), GX(12), GY(9));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_SPACING_1:
+        case MK_SPACING_2:
+        case MK_SPACING_3: {
+            int gap = kind == MK_SPACING_1 ? 3 : (kind == MK_SPACING_2 ? 4 : 5);
+            int cx = 8;
+            for (int i = -1; i <= 1; i++) {
+                int vx = GX(cx + i * gap);
+                MoveToEx(hdc, vx, GY(3), NULL);
+                LineTo(hdc, vx, GY(13));
+            }
+            break;
+        }
+        case MK_NAVBACK:
+        case MK_NAVFWD: {
+            int dir = kind == MK_NAVBACK ? -1 : 1;
+            MoveToEx(hdc, GX(8 - 5 * dir), GY(8), NULL);
+            LineTo(hdc, GX(8 + 5 * dir), GY(8));
+            MoveToEx(hdc, GX(8 + 1 * dir), GY(4), NULL);
+            LineTo(hdc, GX(8 + 5 * dir), GY(8));
+            LineTo(hdc, GX(8 + 1 * dir), GY(12));
+            break;
+        }
+        case MK_TABCLOSE: {
+            MoveToEx(hdc, GX(4), GY(4), NULL);  LineTo(hdc, GX(12), GY(12));
+            MoveToEx(hdc, GX(12), GY(4), NULL); LineTo(hdc, GX(4), GY(12));
+            break;
+        }
+        case MK_SELECTALL: {
+            HPEN dot = CreatePen(PS_DOT, w, fg);
+            SelectObject(hdc, dot);
+            Rectangle(hdc, GX(2), GY(2), GX(14), GY(14));
+            SelectObject(hdc, pen);
+            DeleteObject(dot);
+            MoveToEx(hdc, GX(5), GY(8), NULL);
+            LineTo(hdc, GX(7), GY(11));
+            LineTo(hdc, GX(11), GY(5));
+            break;
+        }
+        case MK_SPLIT: {
+            Rectangle(hdc, GX(2), GY(2), GX(14), GY(14));
+            MoveToEx(hdc, GX(8), GY(2), NULL);
+            LineTo(hdc, GX(8), GY(14));
+            break;
+        }
+        case MK_EXIT: {
+            Rectangle(hdc, GX(2), GY(2), GX(9), GY(14));
+            MoveToEx(hdc, GX(10), GY(8), NULL);
+            LineTo(hdc, GX(14), GY(8));
+            MoveToEx(hdc, GX(12), GY(6), NULL);
+            LineTo(hdc, GX(14), GY(8));
+            LineTo(hdc, GX(12), GY(10));
+            break;
+        }
+        case MK_STAR: {
+            static const unsigned char pts[10][2] = {
+                {8,1},{10,6},{15,6},{11,9},{12,14},{8,11},{4,14},{5,9},{1,6},{6,6}
+            };
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            POINT p[10];
+            for (int i = 0; i < 10; i++) {
+                p[i].x = GX(pts[i][0]);
+                p[i].y = GY(pts[i][1]);
+            }
+            Polygon(hdc, p, 10);
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_DIFF: {
+            Rectangle(hdc, GX(2), GY(3), GX(8), GY(13));
+            Rectangle(hdc, GX(9), GY(3), GX(15), GY(13));
+            MoveToEx(hdc, GX(4), GY(8), NULL);  LineTo(hdc, GX(6), GY(8));
+            MoveToEx(hdc, GX(11), GY(8), NULL); LineTo(hdc, GX(13), GY(8));
+            break;
+        }
+        case MK_EXTRACT: {
+            Rectangle(hdc, GX(3), GY(8), GX(13), GY(14));
+            MoveToEx(hdc, GX(8), GY(2), NULL);
+            LineTo(hdc, GX(8), GY(7));
+            MoveToEx(hdc, GX(5), GY(5), NULL);
+            LineTo(hdc, GX(8), GY(2));
+            LineTo(hdc, GX(11), GY(5));
+            break;
+        }
+        case MK_WIN: {
+            Rectangle(hdc, GX(2), GY(3), GX(14), GY(13));
+            MoveToEx(hdc, GX(2), GY(6), NULL);
+            LineTo(hdc, GX(14), GY(6));
+            break;
+        }
+        case MK_FULLSCR: {
+            HBRUSH br = CreateSolidBrush(fg);
+            HGDIOBJ b = SelectObject(hdc, br);
+            Rectangle(hdc, GX(2), GY(3), GX(14), GY(13));
+            SelectObject(hdc, b);
+            DeleteObject(br);
+            break;
+        }
+        case MK_NOBORDER: {
+            MoveToEx(hdc, GX(4), GY(3), NULL);  LineTo(hdc, GX(14), GY(3));
+            MoveToEx(hdc, GX(14), GY(3), NULL); LineTo(hdc, GX(14), GY(13));
+            MoveToEx(hdc, GX(14), GY(13), NULL); LineTo(hdc, GX(4), GY(13));
+            MoveToEx(hdc, GX(4), GY(13), NULL); LineTo(hdc, GX(4), GY(6));
+            break;
+        }
+        case MK_G_D3D11:  drawGlyphText(hdc, x, y, sz, L"11", 8, fg); break;
+        case MK_G_D3D9:   drawGlyphText(hdc, x, y, sz, L"D9", 8, fg); break;
+        case MK_G_VK:     drawGlyphText(hdc, x, y, sz, L"Vk", 8, fg); break;
+        case MK_G_NODEBUG: drawGlyphText(hdc, x, y, sz, L"db", 8, fg); break;
+        case MK_G_SINGLE: drawGlyphText(hdc, x, y, sz, L"x1", 8, fg); break;
+        case MK_G_NOSPLASH: drawGlyphText(hdc, x, y, sz, L">>", 8, fg); break;
+        case MK_G_SAFE:   drawGlyphText(hdc, x, y, sz, L"sf", 8, fg); break;
+        case MK_G_ADPTW:  drawGlyphText(hdc, x, y, sz, L"aw", 8, fg); break;
+        case MK_G_ADPTF:  drawGlyphText(hdc, x, y, sz, L"af", 8, fg); break;
+        default: break;
+    }
+
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBr);
+    DeleteObject(pen);
 }
 
 // 勾选：画个小勾，压掉图标的位置。字体无关，线条自己画
@@ -211,6 +541,9 @@ bool menuDrawDraw(const DRAWITEMSTRUCT* dis) {
             } else {
                 DrawIconEx(hdc, iconX, iconY, hi, isz, isz, 0, NULL, DI_NORMAL);
             }
+        } else if (me->icon != MK_NONE) {
+            // 系统图标取不到（Wine 常见）就画手绘图形，不留空
+            drawGlyph(hdc, me->icon, iconX, iconY, isz, fg, bg);
         }
     }
 

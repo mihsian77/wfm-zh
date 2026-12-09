@@ -1,7 +1,10 @@
 #include "main.h"
+#include <shellapi.h>
+
+extern HWND hwndMain;
 
 #define TBBUTTON_COMMAND_OFFSET (WM_APP + 100)
-#define NUM_BUTTONS 7
+#define NUM_BUTTONS 11
 
 struct ToolButton {
     wchar_t* text;
@@ -10,6 +13,13 @@ struct ToolButton {
     bool separate;
 };
 
+// 工具按钮直接发 WM_COMMAND 走主窗口既有命令分支，
+// 跟「工具」菜单同一套处理，不另写一份逻辑
+static void onToolNotepad(void)  { SendMessage(hwndMain, WM_COMMAND, ID_TOOL_NOTEPAD, 0); }
+static void onToolCmd(void)      { SendMessage(hwndMain, WM_COMMAND, ID_TOOL_CMD, 0); }
+static void onToolRegedit(void)  { SendMessage(hwndMain, WM_COMMAND, ID_TOOL_REGEDIT, 0); }
+static void onToolTaskmgr(void)  { SendMessage(hwndMain, WM_COMMAND, ID_TOOL_TASKMGR, 0); }
+
 struct ToolButton buttons[] = {
     {NULL, 0, &onMenuItemUpClick, true},
     {NULL, 1, &onMenuItemCopyClick, false},
@@ -17,7 +27,11 @@ struct ToolButton buttons[] = {
     {NULL, 3, &onMenuItemPasteClick, false},
     {NULL, 4, &onMenuItemDeleteClick, true},
     {NULL, 5, &onMenuItemNewFolderClick, false},
-    {NULL, 6, &onMenuItemNewFileClick, false}
+    {NULL, 6, &onMenuItemNewFileClick, true},
+    {NULL, 7, &onToolNotepad, false},
+    {NULL, 8, &onToolCmd, false},
+    {NULL, 9, &onToolRegedit, false},
+    {NULL, 10, &onToolTaskmgr, false}
 };
 
 static WNDPROC OrigWndProc;
@@ -39,28 +53,46 @@ void createToolButtons() {
     buttons[4].text = lc_str.delete;
     buttons[5].text = lc_str.new_folder;
     buttons[6].text = lc_str.new_file;
+    buttons[7].text = lc_str.tool_notepad;
+    buttons[8].text = lc_str.tool_cmd;
+    buttons[9].text = lc_str.tool_regedit;
+    buttons[10].text = lc_str.tool_taskmgr;
 
     SendMessage(hwndToolbar, TB_BUTTONSTRUCTSIZE, (WPARAM)sizeof(TBBUTTON), 0);
     SendMessage(hwndToolbar, TB_SETINDENT, 2, 0);
 
     HIMAGELIST hImageList = ImageList_Create(16, 16, ILC_COLOR32, NUM_BUTTONS, 0);
-    
-    HICON hiUp = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_UP), IMAGE_ICON, 16, 16, 0);
-    HICON hiCopy = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_COPY), IMAGE_ICON, 16, 16, 0);
-    HICON hiCut = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_CUT), IMAGE_ICON, 16, 16, 0);
-    HICON hiPaste = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_PASTE), IMAGE_ICON, 16, 16, 0);
-    HICON hiDelete = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_DELETE), IMAGE_ICON, 16, 16, 0);
-    HICON hiNewFolder = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_NEW_FOLDER), IMAGE_ICON, 16, 16, 0);
-    HICON hiNewFile = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(IDI_NEW_FILE), IMAGE_ICON, 16, 16, 0);
-    
-    ImageList_AddIcon(hImageList, hiUp);
-    ImageList_AddIcon(hImageList, hiCopy);
-    ImageList_AddIcon(hImageList, hiCut);
-    ImageList_AddIcon(hImageList, hiPaste);
-    ImageList_AddIcon(hImageList, hiDelete);
-    ImageList_AddIcon(hImageList, hiNewFolder);
-    ImageList_AddIcon(hImageList, hiNewFile);
-    
+
+    static const int resIds[NUM_BUTTONS] = {
+        IDI_UP, IDI_COPY, IDI_CUT, IDI_PASTE, IDI_DELETE,
+        IDI_NEW_FOLDER, IDI_NEW_FILE, 0, 0, 0, 0
+    };
+    // 工具按钮的图标直接从对应 exe 抽，记事本/命令行/注册表/任务管理器各是各的
+    static const wchar_t* exeNames[NUM_BUTTONS] = {
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+        L"notepad.exe", L"cmd.exe", L"regedit.exe", L"taskmgr.exe"
+    };
+
+    for (int i = 0; i < NUM_BUTTONS; i++) {
+        HICON hi = NULL;
+        if (exeNames[i]) {
+            wchar_t path[MAX_PATH] = {0};
+            swprintf_s(path, MAX_PATH, L"C:\\windows\\system32\\%ls", exeNames[i]);
+            SHFILEINFOW sfi = {0};
+            if (SHGetFileInfoW(path, 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_SMALLICON))
+                hi = sfi.hIcon;
+        }
+        if (!hi && resIds[i])
+            hi = (HICON)LoadImage(globalHInstance, MAKEINTRESOURCE(resIds[i]),
+                                  IMAGE_ICON, 16, 16, 0);
+        if (hi) {
+            ImageList_AddIcon(hImageList, hi);
+            DestroyIcon(hi);
+        } else {
+            ImageList_AddIcon(hImageList, LoadIcon(NULL, IDI_APPLICATION));
+        }
+    }
+
     SendMessage(hwndToolbar, TB_SETIMAGELIST, 0, (LPARAM)hImageList);
 
     TBBUTTON tbbSeparator = {0};
