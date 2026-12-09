@@ -200,6 +200,15 @@ static inline void loadStrings_ru() {
     lc_str.archive_truncated = L"Слишком много элементов. Показана только часть списка.";
     lc_str.archive_extract_here = L"Извлечь сюда (рядом с архивом)";
     lc_str.archive_readonly = L"Внутри архива всё только для чтения.";
+    lc_str.find_content = L"Искать в содержимом файлов…";
+    lc_str.find_content_title = L"Поиск по содержимому";
+    lc_str.find_content_prompt = L"Введите текст для поиска";
+    lc_str.find_content_searching = L"Поиск… просмотрено файлов: %d";
+    lc_str.find_content_done = L"Готово: совпадений %d, просмотрено файлов: %d";
+    lc_str.find_content_none = L"Ничего не найдено";
+    lc_str.find_content_line = L"Строка";
+    lc_str.find_content_text = L"Содержимое";
+    lc_str.find_content_open_dir = L"Открыть папку файла";
     lc_str.batch_rename_partial = L"Часть имён не изменена: скорее всего, такие имена уже есть.";
     lc_str.archive_nothing_selected = L"Ничего не отмечено";
     lc_str.msg_delete_crossvol = L"Часть файлов не на системном диске. Они будут удалены безвозвратно.";

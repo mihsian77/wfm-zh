@@ -198,6 +198,15 @@ static inline void loadStrings_zh() {
     lc_str.archive_truncated = L"条目太多，只列出了一部分，剩下的没显示";
     lc_str.archive_extract_here = L"提取到压缩包所在目录";
     lc_str.archive_readonly = L"压缩包内只读，改文件的操作这里不支持";
+    lc_str.find_content = L"搜索文件内容…";
+    lc_str.find_content_title = L"内容搜索";
+    lc_str.find_content_prompt = L"输入要搜索的内容";
+    lc_str.find_content_searching = L"正在搜索…已看 %d 个文件";
+    lc_str.find_content_done = L"搜完：命中 %d 处，看了 %d 个文件";
+    lc_str.find_content_none = L"没搜到";
+    lc_str.find_content_line = L"行";
+    lc_str.find_content_text = L"内容";
+    lc_str.find_content_open_dir = L"打开所在目录";
     lc_str.batch_rename_partial = L"有名字没改成，多半是目标名字已经存在";
     lc_str.archive_nothing_selected = L"没有勾选任何条目";
     lc_str.msg_delete_crossvol = L"部分文件不在系统盘，将直接删除，不经过回收站";

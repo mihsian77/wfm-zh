@@ -17,6 +17,7 @@
  */
 #include "main.h"
 #include "archive_view.h"
+#include "content_search.h"
 #include <olectl.h>   // OleLoadPicturePath for image preview
 #include <ocidl.h>    // IPicture interface
 
@@ -819,6 +820,9 @@ void mainMenuCommand(WPARAM wParam) {
             }
             navigateRefresh();
             break;
+        case ID_VIEW_FINDCONTENT:
+            csShowDialog();
+            break;
         case ID_VIEW_MEMORY:
             cvToggleMemoryDisplay();
             if (hViewMenu) CheckMenuItem(hViewMenu, ID_VIEW_MEMORY, MF_BYCOMMAND | (cvMemoryVisible() ? MF_CHECKED : MF_UNCHECKED));
@@ -1575,6 +1579,7 @@ static void createMainMenu() {
     addBar(hmView, ID_VIEW_PREVIEW, lc_str.preview_pane, MK_INFO, NULL, false);
     addBar(hmView, ID_VIEW_HIDDEN, lc_str.show_hidden, MK_FOLDER, NULL, false);
     addBar(hmView, ID_VIEW_MEMORY, L"显示存储信息", MK_DRIVEFIXED, NULL, false);
+    addBar(hmView, ID_VIEW_FINDCONTENT, lc_str.find_content, MK_TEXT, NULL, false);
     // 排序方式子菜单：所有视图通用，不依赖右键空白
     {
         HMENU hmSort = CreatePopupMenu();

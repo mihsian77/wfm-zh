@@ -19,6 +19,7 @@
  *   - 列排序：详细信息视图支持按名称/大小/类型/日期排序
  */
 #include "main.h"
+#include "content_search.h"
 #include <oleidl.h>
 #include <olectl.h>
 #include <wincrypt.h>
@@ -886,6 +887,8 @@ static void onMenuItemArchExtractClick(void);
 static void onMenuItemArchExtractAllClick(void);
 static struct ContextMenuItem cmiArchExtract = {NULL, &onMenuItemArchExtractClick, NULL};
 static struct ContextMenuItem cmiArchExtractAll = {NULL, &onMenuItemArchExtractAllClick, NULL};
+static void onMenuItemContentSearchClick(void);
+static struct ContextMenuItem cmiContentSearch = {NULL, &onMenuItemContentSearchClick, NULL};
 static struct ContextMenuItem cmiDelete = {NULL, &onMenuItemDeleteClick, NULL};
 static struct ContextMenuItem cmiRename = {NULL, &onMenuItemRenameClick, NULL};
 static struct ContextMenuItem cmiPaste = {NULL, &onMenuItemPasteClick, NULL};
@@ -2138,6 +2141,7 @@ static void createContextMenu(enum ContextMenuType type) {
     }
     else {
         addContextMenuItem(hMenu, id++, &cmiRefresh, false);
+        addContextMenuItem(hMenu, id++, &cmiContentSearch, true);
         // 排序方式子菜单（所有视图通用）
         HMENU hSort = CreatePopupMenu();
         int sortIdFirst = id;
@@ -3061,6 +3065,7 @@ static void initContextMenuTexts(void) {
     cmiViewArchive.text = lc_str.archive_view;
     cmiArchExtract.text = lc_str.archive_extract_here;
     cmiArchExtractAll.text = lc_str.archive_extract_all;
+    cmiContentSearch.text = lc_str.find_content;
     cmiRename.text = lc_str.rename;
     cmiPaste.text = lc_str.paste;
     cmiPasteShortcut.text = lc_str.paste_shortcut;
@@ -4718,6 +4723,10 @@ static void onMenuItemArchExtractClick(void) {
 
 static void onMenuItemArchExtractAllClick(void) {
     avExtractNodes(NULL, 0);
+}
+
+static void onMenuItemContentSearchClick(void) {
+    csShowDialog();
 }
 
 void onMenuItemDeleteClick() {

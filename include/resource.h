@@ -87,6 +87,7 @@
 #define ID_TOOL_LAUNCHER 386
 #define ID_FILE_DIFF 387
 #define ID_VIEW_PREVIEW 388
+#define ID_VIEW_FINDCONTENT 389
 #define ID_VIEW_FONT_SMALL 390
 #define ID_VIEW_FONT_MEDIUM 391
 #define ID_VIEW_FONT_LARGE 392
@@ -353,6 +354,15 @@ struct LC_STR {
     wchar_t* archive_truncated;
     wchar_t* archive_extract_here;
     wchar_t* archive_readonly;
+    wchar_t* find_content;
+    wchar_t* find_content_title;
+    wchar_t* find_content_prompt;
+    wchar_t* find_content_searching;
+    wchar_t* find_content_done;
+    wchar_t* find_content_none;
+    wchar_t* find_content_line;
+    wchar_t* find_content_text;
+    wchar_t* find_content_open_dir;
     wchar_t* batch_rename_partial;
     wchar_t* msg_delete_crossvol;
 };

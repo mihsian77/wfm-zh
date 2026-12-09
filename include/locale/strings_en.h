@@ -200,6 +200,15 @@ static inline void loadStrings_en() {
     lc_str.archive_truncated = L"Too many entries. Only part of the list is shown.";
     lc_str.archive_extract_here = L"Extract here (next to the archive)";
     lc_str.archive_readonly = L"Inside an archive everything is read-only.";
+    lc_str.find_content = L"Search file contents…";
+    lc_str.find_content_title = L"Content search";
+    lc_str.find_content_prompt = L"Enter text to search for";
+    lc_str.find_content_searching = L"Searching… %d files scanned";
+    lc_str.find_content_done = L"Done: %d matches, %d files scanned";
+    lc_str.find_content_none = L"Nothing found";
+    lc_str.find_content_line = L"Line";
+    lc_str.find_content_text = L"Content";
+    lc_str.find_content_open_dir = L"Open containing folder";
     lc_str.batch_rename_partial = L"Some names were left unchanged, most likely the target names already exist.";
     lc_str.archive_nothing_selected = L"Nothing is checked";
     lc_str.msg_delete_crossvol = L"Some files are not on the system drive. They will be deleted permanently.";

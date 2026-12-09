@@ -200,6 +200,15 @@ static inline void loadStrings_pt() {
     lc_str.archive_truncated = L"Entradas demais. Apenas parte da lista é exibida.";
     lc_str.archive_extract_here = L"Extrair aqui (ao lado do pacote)";
     lc_str.archive_readonly = L"Dentro do pacote tudo é somente leitura.";
+    lc_str.find_content = L"Pesquisar no conteúdo dos ficheiros…";
+    lc_str.find_content_title = L"Pesquisa no conteúdo";
+    lc_str.find_content_prompt = L"Introduza o texto a procurar";
+    lc_str.find_content_searching = L"A procurar… %d ficheiros verificados";
+    lc_str.find_content_done = L"Concluído: %d ocorrências, %d ficheiros verificados";
+    lc_str.find_content_none = L"Nada encontrado";
+    lc_str.find_content_line = L"Linha";
+    lc_str.find_content_text = L"Conteúdo";
+    lc_str.find_content_open_dir = L"Abrir pasta do ficheiro";
     lc_str.batch_rename_partial = L"Alguns nomes não foram alterados, provavelmente os nomes de destino já existem.";
     lc_str.archive_nothing_selected = L"Nenhum item marcado";
     lc_str.msg_delete_crossvol = L"Alguns arquivos não estão na unidade do sistema. Serão excluídos permanentemente.";
