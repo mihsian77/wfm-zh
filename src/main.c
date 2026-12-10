@@ -745,6 +745,7 @@ static void applyThemeAndRefresh(void) {
     // 刷新内容区（主题颜色变化）
     cvRefreshLanguage();
     cvApplyListTheme();
+    toolbarApplyTheme();
     // 重绘标题栏、工具栏、状态栏、导航栏
     InvalidateRect(hwndMain, NULL, TRUE);
     DrawMenuBar(hwndMain);
@@ -775,13 +776,13 @@ void mainMenuCommand(WPARAM wParam) {
             DestroyWindow(hwndMain);
             break;
         case ID_LANG_EN:
-            loadLCStrings(L"en-US"); createMainMenu(); cvRefreshLanguage(); break;
+            loadLCStrings(L"en-US"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_LANG_ZH:
-            loadLCStrings(L"zh-CN"); createMainMenu(); cvRefreshLanguage(); break;
+            loadLCStrings(L"zh-CN"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_LANG_PT:
-            loadLCStrings(L"pt-BR"); createMainMenu(); cvRefreshLanguage(); break;
+            loadLCStrings(L"pt-BR"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_LANG_RU:
-            loadLCStrings(L"ru-RU"); createMainMenu(); cvRefreshLanguage(); break;
+            loadLCStrings(L"ru-RU"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_MOUNT_ISO:
             onMenuItemLoadISOImageClick(); break;
         case ID_UNMOUNT_ISO:
@@ -1672,10 +1673,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdLine,
     int numArgs;
     wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &numArgs);
     
-    wchar_t localeName[16] = {0};
-    GetSystemDefaultLocaleName(localeName, 16);
     // 强制简体中文；用户可通过语言菜单切换
-
     loadLCStrings(L"zh-CN");
 
     globalHInstance = hInstance;

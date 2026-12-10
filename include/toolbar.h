@@ -3,6 +3,8 @@
 
 void createToolbar();
 void toolbarCommand(int command);
+void toolbarApplyTheme(void);
+void toolbarApplyLanguage(void);
 LRESULT toolbarCustomDraw(NMHDR* nmhdr);
 void onUpButtonClick();
 void onCopyButtonClick();

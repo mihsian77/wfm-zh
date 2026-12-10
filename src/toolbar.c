@@ -52,8 +52,41 @@ LRESULT CALLBACK ToolbarWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return OrigWndProc(hwnd, msg, wParam, lParam);
 }
 
-// 工具栏自绘：深色下整条垫深色底。按钮改纯图标（无文字），
-// 规避 Wine 下按钮文字固定深色、深底不可读的问题；图标本身清晰可辨。
+// 按钮不带文字了，系统那套从按钮文字取提示的逻辑就没东西可取，
+// 自己建一个 tooltip 控件，按每个按钮的位置挂上去。
+static HWND tipWnd = NULL;
+
+static void createButtonTooltips(void) {
+    tipWnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL,
+                             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                             0, 0, 0, 0, hwndToolbar, NULL, globalHInstance, NULL);
+    if (!tipWnd) return;
+    SendMessageW(tipWnd, TTM_SETMAXTIPWIDTH, 0, 400);
+    SendMessageW(tipWnd, TTM_SETDELAYTIME, TTDT_INITIAL, MAKELONG(400, 0));
+
+    static TOOLINFOW ti[64];
+    int count = (int)SendMessageW(hwndToolbar, TB_BUTTONCOUNT, 0, 0);
+    if (count > 64) count = 64;
+    for (int i = 0; i < count; i++) {
+        TBBUTTON tb = {0};
+        if (!SendMessageW(hwndToolbar, TB_GETBUTTON, i, (LPARAM)&tb)) continue;
+        if (tb.fsStyle & BTNS_SEP) continue;
+        int idx = (int)tb.idCommand - TBBUTTON_COMMAND_OFFSET;
+        if (idx < 0 || idx >= NUM_BUTTONS || !buttons[idx].text) continue;
+        RECT rc;
+        if (!SendMessageW(hwndToolbar, TB_GETITEMRECT, i, (LPARAM)&rc)) continue;
+        ti[i].cbSize = sizeof(TOOLINFOW);
+        ti[i].hwnd = hwndToolbar;
+        ti[i].uId = (UINT_PTR)tb.idCommand;
+        ti[i].uFlags = TTF_SUBCLASS;
+        ti[i].rect = rc;
+        ti[i].lpszText = buttons[idx].text;
+        SendMessageW(tipWnd, TTM_ADDTOOLW, 0, (LPARAM)&ti[i]);
+    }
+}
+
+// 工具栏自绘：深色下整条垫深色底。深色下按钮只留图标（Wine 画按钮文字固定深色，
+// 深底上根本看不清），文字由 toolbarApplyTheme 按主题装上或摘掉。
 LRESULT toolbarCustomDraw(NMHDR* nmhdr) {
     LPNMTBCUSTOMDRAW tbcd = (LPNMTBCUSTOMDRAW)nmhdr;
     if (tbcd->nmcd.dwDrawStage == CDDS_PREPAINT) {
@@ -64,7 +97,7 @@ LRESULT toolbarCustomDraw(NMHDR* nmhdr) {
     return CDRF_DODEFAULT;
 }
 
-void createToolButtons() {
+static void setButtonTexts(void) {
     buttons[0].text = lc_str.up;
     buttons[1].text = lc_str.copy;
     buttons[2].text = lc_str.cut;
@@ -76,6 +109,10 @@ void createToolButtons() {
     buttons[8].text = lc_str.tool_cmd;
     buttons[9].text = lc_str.tool_regedit;
     buttons[10].text = lc_str.tool_taskmgr;
+}
+
+void createToolButtons() {
+    setButtonTexts();
 
     SendMessage(hwndToolbar, TB_BUTTONSTRUCTSIZE, (WPARAM)sizeof(TBBUTTON), 0);
     SendMessage(hwndToolbar, TB_SETINDENT, 2, 0);
@@ -124,7 +161,7 @@ void createToolButtons() {
     for (int i = 0, j = 0; i < NUM_BUTTONS; i++, j++) {
         tbButton.iBitmap = buttons[i].bmpId;
         tbButton.idCommand = TBBUTTON_COMMAND_OFFSET + i;
-        tbButton.iString = 0;   // 纯图标按钮：Wine 下按钮文字固定深色，深底不可读，故不显示文字
+        tbButton.iString = (INT_PTR)buttons[i].text;   // 先按原样式带文字，切浅色/深色时由 toolbarApplyTheme 决定留不留
 
         SendMessage(hwndToolbar, TB_INSERTBUTTON, j, (LPARAM)&tbButton);
 
@@ -132,13 +169,52 @@ void createToolButtons() {
     }   
 }
 
+// 浅色下按钮照旧带文字；深色下把文字去掉只留图标，靠 tooltip 说明。
+// Wine 画工具栏按钮文字固定用系统的深色，深底上根本看不清，只能这样分。
+void toolbarApplyTheme(void) {
+    if (!hwndToolbar) return;
+    int count = (int)SendMessageW(hwndToolbar, TB_BUTTONCOUNT, 0, 0);
+    for (int i = 0; i < count; i++) {
+        TBBUTTON tb = {0};
+        if (!SendMessageW(hwndToolbar, TB_GETBUTTON, i, (LPARAM)&tb)) continue;
+        if (tb.fsStyle & BTNS_SEP) continue;
+        int idx = (int)tb.idCommand - TBBUTTON_COMMAND_OFFSET;
+        if (idx < 0 || idx >= NUM_BUTTONS) continue;
+        TBBUTTONINFO tbInfo = {0};
+        tbInfo.cbSize = sizeof(tbInfo);
+        tbInfo.dwMask = TBIF_TEXT;
+        LPWSTR label = isDarkMode() ? (LPWSTR)L"" : buttons[idx].text;
+        tbInfo.pszText = label;
+        tbInfo.cchText = lstrlenW(label);
+        SendMessageW(hwndToolbar, TB_SETBUTTONINFO, (WPARAM)tb.idCommand, (LPARAM)&tbInfo);
+    }
+    InvalidateRect(hwndToolbar, NULL, TRUE);
+}
+
+// 切语言后按钮文字和提示都得跟着换，否则还是上一门语言
+void toolbarApplyLanguage(void) {
+    setButtonTexts();
+    toolbarApplyTheme();
+    if (!tipWnd) return;
+    for (int i = 0; i < NUM_BUTTONS; i++) {
+        TOOLINFOW t = {0};
+        t.cbSize = sizeof(t);
+        t.hwnd = hwndToolbar;
+        t.uId = (UINT_PTR)(TBBUTTON_COMMAND_OFFSET + i);
+        t.lpszText = buttons[i].text;
+        SendMessageW(tipWnd, TTM_UPDATETIPTEXTW, 0, (LPARAM)&t);
+    }
+}
+
 void createToolbar() {
     hwndToolbar = CreateWindowEx(0, TOOLBARCLASSNAME, NULL, WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_VISIBLE | TBSTYLE_FLAT | CCS_NORESIZE, 
                                  0, 0, 0, 0, hwndMain, NULL, globalHInstance, NULL);
     SendMessage(hwndToolbar, WM_SETFONT, (WPARAM)getUIFont(), TRUE);
     createToolButtons();
+    createButtonTooltips();
 
     OrigWndProc = (WNDPROC)SetWindowLongPtr(hwndToolbar, GWLP_WNDPROC, (LONG_PTR)ToolbarWndProc);
+    toolbarApplyTheme();
     UpdateWindow(hwndToolbar);
 }
 
