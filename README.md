@@ -47,8 +47,19 @@ Winlator / Wine 桌面环境下的文件管理器，在 Banner File Manager 的�
 - 提取图标（保存为 .ico / .bmp）
 - 创建快捷方式
 
+### 压缩包与镜像
+- 包内浏览：zip / 7z / iso 打开即当目录逛，子目录能进能退，不用先解压
+- 包内文件：双击提取到包所在目录再用关联程序打开，可单文件或整包提取
+- 只读保护：包内不可改，删/改名一类操作直接拦住
+
+### 搜索
+- 内容搜索：按文件内容找，GBK 与 UTF-8 都认，中文老文档不会搜成乱码，可选递归子目录
+- 文件名搜索框支持 `*` 和 `?` 通配符，不带通配符仍是子串匹配
+
 ### 界面与主题
-- 三模式主题：亮色 / 暗色 / 跟随系统
+- 三模式主题：亮色 / 深色 / 自定义配色
+- 深色覆盖：树栏、文件列表、列标题带、预览栏、状态栏、工具栏、地址栏，切主题当场生效
+- 工具栏工具按钮：记事本、命令提示符、注册表编辑器、任务管理器一键拉起
 - 字体优化：优先微软雅黑，Wine 下更清晰
 - 磁盘容量条：已用/总容量百分比显示
 - 状态栏：选中文件数量、总大小、当前目录文件数
@@ -126,7 +137,7 @@ make
 # 或手动编译
 CC=x86_64-w64-mingw32-gcc
 CFLAGS="-O2 -std=c99 -DUNICODE -D_UNICODE -DCOBJMACROS -DWINVER=0x0600 -Wall"
-SRCS="main theme config favorites diff content_view toolbar navbar treeview sizebar statusbar file_node file_actions input_dialog image_viewer"
+SRCS="main theme config favorites diff content_view toolbar navbar treeview sizebar statusbar file_node file_actions input_dialog image_viewer menu_draw archive_view content_search"
 mkdir -p obj
 for f in $SRCS; do
   $CC $CFLAGS -I./include -I./include/libcdio -c "src/$f.c" -o "obj/$f.o"
