@@ -3,7 +3,7 @@
 Winlator / Wine 桌面环境下的文件管理器，在 Banner File Manager 的基础上做中文适配与功能增强。
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Version](https://img.shields.io/badge/version-1.4.1-green.svg)](https://github.com/mihsian77/wfm-zh/releases)
+[![Version](https://img.shields.io/badge/version-1.5.0-green.svg)](https://github.com/mihsian77/wfm-zh/releases)
 [![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)](https://github.com/mihsian77/wfm-zh/actions)
 [![Platform](https://img.shields.io/badge/platform-Winlator%20%7C%20Wine-orange.svg)]()
 
