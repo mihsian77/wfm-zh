@@ -776,13 +776,13 @@ void mainMenuCommand(WPARAM wParam) {
             DestroyWindow(hwndMain);
             break;
         case ID_LANG_EN:
-            loadLCStrings(L"en-US"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
+            cfgSetStr(L"UI", L"Language", L"en-US"); loadLCStrings(L"en-US"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_LANG_ZH:
-            loadLCStrings(L"zh-CN"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
+            cfgSetStr(L"UI", L"Language", L"zh-CN"); loadLCStrings(L"zh-CN"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_LANG_PT:
-            loadLCStrings(L"pt-BR"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
+            cfgSetStr(L"UI", L"Language", L"pt-BR"); loadLCStrings(L"pt-BR"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_LANG_RU:
-            loadLCStrings(L"ru-RU"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
+            cfgSetStr(L"UI", L"Language", L"ru-RU"); loadLCStrings(L"ru-RU"); createMainMenu(); cvRefreshLanguage(); toolbarApplyLanguage(); break;
         case ID_MOUNT_ISO:
             onMenuItemLoadISOImageClick(); break;
         case ID_UNMOUNT_ISO:
@@ -1673,8 +1673,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdLine,
     int numArgs;
     wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &numArgs);
     
-    // 强制简体中文；用户可通过语言菜单切换
-    loadLCStrings(L"zh-CN");
+    // 默认简体中文；语言菜单选过的会记进配置，下次启动直接用
+    wchar_t langName[16] = {0};
+    cfgGetStr(L"UI", L"Language", langName, 16, L"zh-CN");
+    if (!langName[0]) wcscpy_s(langName, 16, L"zh-CN");
+    loadLCStrings(langName);
 
     globalHInstance = hInstance;
 
